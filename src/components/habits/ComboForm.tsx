@@ -3,10 +3,9 @@ import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { HABIT_COLORS } from '@/lib/utils'
 import type { Habit, HabitCombo } from '@/types'
 import { useCreateCombo, useUpdateCombo } from '@/hooks/useCombos'
-import { DEFAULT_COMBO_ICON_KEY } from '@/lib/habitIcons'
+import { useHabitAppearance } from '@/hooks/useHabitAppearance'
 import { AppearancePicker } from './AppearancePicker'
 import { HabitMark } from './HabitMark'
 
@@ -14,8 +13,8 @@ export function ComboForm({ existing, habits, onClose, onSaved }: {
   existing?: HabitCombo; habits: Habit[]; onClose: () => void; onSaved?: () => void
 }) {
   const [name, setName] = useState(existing?.name ?? '')
-  const [color, setColor] = useState(existing?.color ?? HABIT_COLORS[0])
-  const [icon, setIcon] = useState(existing?.icon ?? DEFAULT_COMBO_ICON_KEY)
+  const appearance = useHabitAppearance(name, existing, true)
+  const { color, icon } = appearance
   const [ids, setIds] = useState<string[]>(existing?.habit_ids ?? [])
   const count = habits.filter(h => ids.includes(h.id)).length
   const create = useCreateCombo()
@@ -41,7 +40,7 @@ export function ComboForm({ existing, habits, onClose, onSaved }: {
       <div className="form-group">
         <Label htmlFor="combo-name">组合名称</Label>
         <div className="habit-summary">
-          <HabitMark habit={{ color, icon }} />
+          <HabitMark habit={appearance} />
           <Input id="combo-name" placeholder="例如，晨间运动" value={name} onChange={e => setName(e.target.value)}
             maxLength={30} required disabled={busy} />
         </div>
@@ -63,7 +62,7 @@ export function ComboForm({ existing, habits, onClose, onSaved }: {
         </div>
         {ids.length > count && <p className="muted">另有 {ids.length - count} 项不可用，打卡时会跳过。</p>}
       </fieldset>
-      <AppearancePicker icon={icon} color={color} onIcon={setIcon} onColor={setColor} combo />
+      <AppearancePicker {...appearance} disabled={busy} />
       {(create.isError || update.isError) && <p className="form-error" role="alert">组合保存失败，请检查网络后重试。</p>}
       <div className="form-actions">
         <Button variant="outline" onClick={onClose} disabled={busy}>取消</Button>

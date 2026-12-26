@@ -22,6 +22,12 @@ export const DialogContent = React.forwardRef<
           aria-describedby={undefined}
           aria-busy={busy}
           className={cn('dialog-box', className)}
+          onEscapeKeyDown={event => {
+            // Radix captures Escape before nested controls can handle it.
+            if (event.isComposing || (event.target instanceof Element && event.target.closest('[data-escape-handled]'))) {
+              event.preventDefault()
+            }
+          }}
           onOpenAutoFocus={event => {
             beforeOpen.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
             onOpenAutoFocus?.(event)
