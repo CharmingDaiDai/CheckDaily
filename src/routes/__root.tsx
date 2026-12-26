@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { createRootRouteWithContext, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useTheme } from '@/hooks/useTheme'
 import { useAuthInit } from '@/hooks/useAuth'
 import { useAuthStore } from '@/store/authStore'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -13,6 +14,7 @@ import type { RouterContext } from '@/main'
 
 function RootLayout() {
   useAuthInit()
+  useTheme()
   const { loading, user } = useAuthStore()
   const path = useRouterState({ select: (state) => state.location.pathname })
   const navigate = useNavigate()
@@ -44,7 +46,7 @@ function RootLayout() {
     <ErrorBoundary>
       <OfflineBanner />
       {isPublic ? <Outlet /> : (
-        <div className="app-shell">
+        <div key={user?.id} className="app-shell">
           <a href="#main" className="skip-link">跳到主要内容</a>
           <Sidebar />
           <main id="main" tabIndex={-1} ref={main}><Outlet /></main>

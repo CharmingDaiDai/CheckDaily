@@ -14,8 +14,11 @@ import { WeekBars } from '@/components/charts/WeekBars'
 import { StackedBarChart } from '@/components/charts/BarCharts'
 import { StatCard } from '@/components/charts/StatCard'
 import { YearPicker } from '@/components/charts/YearPicker'
+import { validReportMonth } from '@/lib/insights'
+import { today } from '@/lib/dates'
 import { formatDate, formatTime, getWeekRange, getDateRangeDays } from '@/lib/utils'
 
+const Insights = lazy(() => import('@/components/charts/Insights'))
 const HabitHeatmap = lazy(() => import('@/components/charts/HabitHeatmap'))
 const tabs = { day: '今日', week: '本周', month: '近30天', year: '全年' }
 
@@ -23,15 +26,51 @@ function dateLabel(date: string) {
   return new Date(date + 'T00:00:00').toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })
 }
 
+function readSession(key: string) {
+  try { return sessionStorage.getItem(key) } catch { return null }
+}
+
+function saveSession(key: string, value: string) {
+  try { sessionStorage.setItem(key, value) } catch { /* Storage can be disabled. */ }
+}
+
+type StatsSearch = { view?: 'report'; month?: string }
+
 function StatsPage() {
   const day = useLocalDay()
+  const { view, month } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const report = view === 'report'
+  return (
+    <div className="app-page stats-page">
+      <header className="page-head">
+        <div>
+          <h1>统计分析</h1>
+          <p className="page-subtitle">{report ? '回顾每个月的坚持与变化' : '打卡次数与连续天数'}</p>
+        </div>
+        <nav className="stats-views" aria-label="统计视图">
+          <Link to="/stats" search={{}} activeOptions={{ exact: true }}><ChartColumn size={17} />趋势明细</Link>
+          <Link to="/stats" search={{ view: 'report' }}><CalendarDays size={17} />月报与成就</Link>
+        </nav>
+      </header>
+      {report ? (
+        <Suspense fallback={<div className="panel"><LoadingRows count={4} /></div>}>
+          <Insights day={day} month={month ?? day.slice(0, 7)}
+            onMonthChange={month => void navigate({ to: '/stats', search: { view: 'report', month }, resetScroll: false })} />
+        </Suspense>
+      ) : <Trends day={day} />}
+    </div>
+  )
+}
+
+function Trends({ day }: { day: string }) {
   const [tab, setTab] = useState(() => {
-    const saved = sessionStorage.getItem('stats-tab')
+    const saved = readSession('stats-tab')
     return saved && Object.keys(tabs).includes(saved) ? saved : 'week'
   })
   const [selectedYear, setSelectedYear] = useState<number | null>(() => {
-    const saved = Number(sessionStorage.getItem('stats-year'))
-    return saved >= 1900 && saved <= new Date().getFullYear() ? saved : null
+    const saved = Number(readSession('stats-year'))
+    return Number.isInteger(saved) && saved >= 1900 && saved <= new Date().getFullYear() ? saved : null
   })
   const currentYear = Number(day.slice(0, 4))
   const year = tab === 'year' ? selectedYear ?? currentYear : currentYear
@@ -62,11 +101,13 @@ function StatsPage() {
   const historical = year !== currentYear
 
   return (
-    <div className="app-page stats-page">
-      <header className="page-head">
-        <div><h1>统计分析</h1><p className="page-subtitle">{historical ? `${year} 年度回顾` : '打卡次数与连续天数'}</p></div>
-        {tab === 'year' && <YearPicker year={year} onChange={value => { setSelectedYear(value); sessionStorage.setItem('stats-year', String(value)) }} />}
-      </header>
+    <>
+      {tab === 'year' && (
+        <div className="panel-head year-heading">
+          <h2>{year} 年度回顾</h2>
+          <YearPicker year={year} onChange={value => { setSelectedYear(value); saveSession('stats-year', String(value)) }} />
+        </div>
+      )}
       {stats.error ? <LoadError onRetry={stats.retry} /> : stats.loading ? <div className="panel"><LoadingRows count={4} /></div> : (
         <>
           <section className="panel metrics" aria-label="打卡概览">
@@ -82,7 +123,7 @@ function StatsPage() {
           <Tabs value={tab} onValueChange={value => {
             setTab(value)
             setSelectedDate('')
-            sessionStorage.setItem('stats-tab', value)
+            saveSession('stats-tab', value)
           }} className="panel chart-panel">
             <div className="panel-head">
               <h2>打卡趋势</h2>
@@ -161,12 +202,16 @@ function StatsPage() {
       )}
       <CheckInDayDetailDialog open={!!detail} onOpenChange={() => setDetail('')} dateLabel={detail ? dateLabel(detail) : ''}
         habitsMap={habitsMap} checkIns={stats.byDate.get(detail) ?? []} />
-    </div>
+    </>
   )
 }
 
 export const Route = createFileRoute('/stats/')({
   component: StatsPage,
+  validateSearch: (search: Record<string, unknown>): StatsSearch => {
+    if (search.view !== 'report') return {}
+    return validReportMonth(search.month, today()) ? { view: 'report', month: search.month } : { view: 'report' }
+  },
   beforeLoad: async () => {
     const auth = await getCurrentAuth()
     if (!auth.user) throw redirect({ to: '/login' })

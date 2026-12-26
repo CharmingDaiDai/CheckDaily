@@ -75,3 +75,22 @@
   .habit-title { flex: 1; min-width: 130px; }
   .habit-title h1 { font-size: 20px; }
 }
+
+.stats-views {
+  display: flex; align-items: center; gap: 4px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 15px;
+}
+.stats-views a {
+  display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-height: 44px;
+  padding-inline: 15px; border-radius: 11px; color: var(--color-ink-600); font-size: 14px; font-weight: 600;
+}
+.stats-views a:hover { background: var(--subtle); }
+.stats-views a[aria-current="page"] { color: var(--accent-ink); background: var(--accent-soft); }
+.stats-page .year-heading { padding: 0; min-height: 0; flex-wrap: wrap; }
+@media (max-width: 540px) {
+  .stats-views { width: 100%; margin-top: 6px; }
+  .stats-views a { flex: 1; padding-inline: 4px; }
+}
+@media (forced-colors: active) {
+  .stats-views a[aria-current="page"] { outline: 2px solid Highlight; }
+}

@@ -188,3 +188,10 @@
   .summary-copy p { max-width: 8em; }
   .summary-copy { max-width: 40%; }
 }
+
+.dashboard-layout.list-only, .dashboard-aside.single { grid-template-columns: minmax(0, 1fr); }
+@container checklist (width < 360px) {
+  .habit-panel .toolbar { gap: 0; }
+  .habit-panel .panel-head { gap: 4px; }
+  .habit-panel .panel-head h2 { flex-wrap: wrap; gap: 4px; }
+}

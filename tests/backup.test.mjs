@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseExportPayload, planImport } from '../src/lib/backup.ts'
+import { importSummary, parseExportPayload, planImport } from '../src/lib/backup.ts'
 
 const empty = parseExportPayload({ habits: [], checkIns: [] })
 const archive = {
@@ -102,4 +102,30 @@ test('reject unsupported versions, orphan check-ins and malformed rows before wr
   assert.throws(() => parseExportPayload({ ...archive, checkIns: [{ ...archive.checkIns[0], habit_id: 'missing' }] }), /习惯/)
   assert.throws(() => parseExportPayload({ ...archive, checkIns: [{ ...archive.checkIns[0], checked_at: '2026-02-30' }] }), /时间/)
   assert.throws(() => parseExportPayload({ ...archive, habits: [null] }), /习惯/)
+})
+
+test('dashboard preferences remap across accounts without overwriting existing settings', async () => {
+  const dashboard = { sort: 'custom', order: ['h2','deleted','h1'], grouped: true, groups: { h2:'锻炼', missing:'跳过' } }
+  const source = parseExportPayload({ ...archive, dashboard })
+  const first = await planImport('other', source, empty)
+  const [a,b] = first.habits
+  assert.deepEqual(first.dashboard.order, [b.id, a.id])
+  assert.deepEqual(first.dashboard.groups, { [b.id]:'锻炼' })
+  assert.equal((await planImport('other', source, parseExportPayload(first))).dashboard, undefined)
+})
+
+test('backup omits stale group names, rejects invalid settings and summarizes settings-only restores', async () => {
+  const source = parseExportPayload({
+    ...archive,
+    dashboard: { order: ['h1', 'removed'], groups: { h1: '晨间', removed: '删除的分组' }, compact: true },
+  })
+  assert.deepEqual(source.dashboard.order, ['h1'])
+  assert.deepEqual(source.dashboard.groups, { h1: '晨间' })
+  assert.throws(() => parseExportPayload({ ...archive, dashboard: false }), /首页偏好/)
+  const plan = await planImport('user', source, parseExportPayload(archive))
+  assert.equal(importSummary(plan, true), '已恢复本机首页设置')
+  assert.equal(importSummary(plan, false), '已保留当前首页设置')
+  const full = await planImport('user', source, empty)
+  assert.match(importSummary(full, true), /习惯、.*组合、.*打卡记录、本机首页设置/)
+  assert.match(importSummary(full, false), /打卡记录，已保留当前首页设置/)
 })

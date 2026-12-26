@@ -1,0 +1,137 @@
+.insights { min-width: 0; container: insights / inline-size; overflow-wrap: anywhere; }
+.insight-report, .insight-achievements { padding: var(--pad); }
+.insights h2, .insights h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.insights .muted { font-size: 13px; margin-top: 6px; }
+.insight-heading { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.insight-month {
+  display: flex; gap: 3px; align-items: center; border-radius: 14px; border: 1px solid var(--line);
+}
+.insight-month select {
+  background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600;
+  min-height: 44px; border-radius: var(--radius-control); padding: 0 4px;
+}
+.insight-totals {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center;
+  border-radius: var(--radius-card); margin: 20px 0; background: var(--paper); padding: 18px 0;
+}
+.insight-totals div + div { border-left: 1px solid var(--line); }
+.insight-totals dt, .insight-totals dd { color: var(--muted); font-size: 13px; }
+.insight-totals strong { font-size: clamp(22px, 4cqi, 32px); line-height: 1.3; color: var(--ink); }
+.insight-totals dd { margin-top: 5px; }
+.insight-comparison > div {
+  display: grid; gap: 12px; align-items: center; grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 14px 0; font-size: 14px;
+}
+.insight-comparison > div + div { border-top: 1px solid var(--line); color: var(--muted); }
+.insight-comparison strong { text-align: center; }
+.insight-comparison strong + span { text-align: right; }
+.activity-track {
+  grid-column: 1 / -1; height: 7px; border-radius: 6px; overflow: hidden; background: var(--subtle);
+}
+.activity-track i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.insight-comparison > div + div .activity-track i { background: var(--muted); }
+.insight-columns {
+  display: grid; gap: var(--gap); grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--gap);
+}
+.insight-columns + .insight-columns { border-top: 1px solid var(--line); padding-top: var(--gap); }
+.insight-columns > * { min-width: 0; }
+.insight-comparison + .insight-tip { margin-top: 16px; }
+.report-calendar {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px;
+  margin-top: 14px; text-align: center; color: var(--muted); font-size: 12px;
+}
+.report-calendar button {
+  display: grid; justify-items: center; align-content: center; line-height: 1.3;
+  min-height: 50px; border-radius: 10px; color: var(--ink);
+  background: color-mix(in srgb, var(--accent) var(--intensity, 12%), var(--surface));
+}
+.report-calendar button:disabled { color: var(--muted); background: var(--paper); opacity: 1; cursor: default; }
+.report-calendar [data-level="2"] { --intensity: 22%; }
+.report-calendar [data-level="3"] { --intensity: 32%; }
+.report-calendar [data-level="4"] { --intensity: 46%; }
+.report-calendar [data-future="true"]:disabled { opacity: .55; background: transparent; }
+.report-calendar [aria-current="date"], .report-calendar button:enabled:hover {
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+.report-calendar strong { font-size: 15px; min-height: 1.3em; }
+.insight-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 22px; }
+.insight-bars li {
+  display: grid; grid-template-rows: auto 128px auto; gap: 8px; place-items: center;
+  color: var(--muted); text-align: center; font-size: 13px;
+}
+.insight-bars li span { grid-row: 3; }
+.insight-bars li i {
+  grid-row: 2; align-self: end; display: block; width: min(58%, 36px);
+  border-radius: 6px; background: var(--color-brand-300);
+}
+.insight-bars li i[data-peak="true"] { background: var(--accent); }
+.insight-bars li strong { grid-row: 1; color: var(--ink); font-weight: 620; }
+.insight-ranking { margin-top: 8px; }
+.insight-ranking li {
+  display: flex; align-items: center; gap: 10px; font-size: 14px; padding: 9px 0;
+}
+.insight-ranking li + li { border-top: 1px solid var(--line); }
+.insight-ranking .rank-number {
+  display: grid; place-items: center; color: var(--muted); font-size: 13px;
+  background: var(--subtle); border-radius: 8px; min-width: 26px; min-height: 26px;
+}
+.insight-ranking li:first-child .rank-number { color: var(--accent-ink); background: var(--accent-soft); }
+.insight-ranking .habit-mark { width: 34px; height: 34px; border-radius: 11px; }
+.insight-ranking li div { flex: 1; min-width: 0; }
+.insight-ranking li small { display: block; font-size: 12px; color: var(--muted); }
+.insight-ranking li strong { font-weight: 620; }
+.insight-tip {
+  display: flex; gap: 10px; align-items: flex-start; padding: 14px;
+  font-size: 14px; color: var(--accent-ink); background: var(--accent-soft); border-radius: var(--radius-control);
+}
+.insight-tip svg { margin-top: 2px; }
+.insight-achievements { margin-top: var(--gap); }
+.insight-achievements ul {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px;
+}
+.insight-achievements li {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 15px;
+  border: 1px solid var(--line); border-radius: var(--radius-card); color: var(--muted); font-size: 13px;
+}
+.insight-achievements h3 { color: var(--ink); font-size: 15px; }
+.insight-achievements p { margin-bottom: auto; }
+.insight-achievements progress {
+  width: 100%; height: 7px; margin-top: 4px; accent-color: var(--accent); border-radius: 6px; overflow: hidden;
+}
+.insight-achievements progress::-webkit-progress-bar { background: var(--subtle); }
+.insight-achievements progress::-webkit-progress-value { background: var(--accent); }
+.insight-achievements [data-unlocked="true"] { background: var(--green-soft); border-color: transparent; }
+.insight-achievements [data-unlocked="true"] :is(h3, span) { color: var(--green); }
+.insight-achievements [data-unlocked="true"] progress { accent-color: var(--green); }
+.insight-achievements [data-unlocked="true"] progress::-webkit-progress-value { background: var(--green); }
+@container insights (width < 690px) {
+  .insight-columns { grid-template-columns: minmax(0, 1fr); }
+  .insight-comparison > div { grid-template-columns: 1fr auto auto; gap: 8px; font-size: 13px; }
+  .insight-achievements ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .insight-achievements li { padding: 12px; }
+}
+@container insights (width < 480px) {
+  .report-calendar { gap: 4px; }
+  .report-calendar button { min-height: 46px; border-radius: 8px; }
+  .insight-heading { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .insight-heading .btn { padding-inline: 10px; }
+  .insight-month { grid-area: 2 / 1 / 3 / -1; justify-content: space-between; }
+  .insight-month select { font-size: 16px; }
+  .insight-totals dt, .insight-totals dd, .insight-bars li { font-size: 12px; }
+  .insight-achievements li { font-size: 12px; }
+  .insight-achievements h3 { font-size: 14px; gap: 5px; }
+}
+@container insights (width < 325px) {
+  .insight-comparison > div { grid-template-columns: 1fr auto; gap: 6px; }
+  .insight-comparison span:first-child { grid-column: 1 / -1; }
+  .insight-comparison strong { text-align: left; }
+  .insight-achievements li { padding: 10px 8px; }
+  .insight-achievements h3 { flex-direction: column; align-items: flex-start; }
+}
+@media (forced-colors: active) {
+  .report-calendar [aria-current="date"] { border: 2px solid Highlight; }
+  .report-calendar button:enabled { text-decoration: underline; }
+  .insight-bars li i { forced-color-adjust: none; background: CanvasText; }
+  .insight-bars li i[data-peak="true"] { background: Highlight; }
+}

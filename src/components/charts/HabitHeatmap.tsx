@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { ResponsiveCalendar } from '@nivo/calendar'
 import type { CalendarDatum } from '@/types'
 
+const empty = 'var(--heatmap-empty, #eeefe9)'
+
 interface HabitHeatmapProps {
   data: CalendarDatum[]
   from: string
@@ -31,13 +33,13 @@ export function HabitHeatmap({ data, from, to, color = '#f97316', onSelect }: Ha
             data={data}
             from={from}
             to={to}
-            emptyColor="#eeefe9"
+            emptyColor={empty}
             colors={colors}
             margin={{ top: 10, right: 10, bottom: 10, left: 10 }}
             yearSpacing={40}
-            monthBorderColor="#fff"
+            monthBorderColor="var(--surface, white)"
             dayBorderWidth={2}
-            dayBorderColor="#fff"
+            dayBorderColor="var(--surface, white)"
             onClick={({ day, value }) => { if (value) onSelect(day) }}
             tooltip={({ day, value }) => (
               <div className="chart-tooltip">
@@ -46,7 +48,7 @@ export function HabitHeatmap({ data, from, to, color = '#f97316', onSelect }: Ha
               </div>
             )}
             theme={{
-              text: { fontFamily: 'system-ui, sans-serif', fontSize: 11, fill: '#666b63' },
+              text: { fontFamily: 'system-ui, sans-serif', fontSize: 11, fill: 'var(--muted, #666b63)' },
               tooltip: { container: { background: 'transparent', boxShadow: 'none', padding: 0 } },
             }}
             maxValue={max > 4 ? max : 4}
@@ -55,7 +57,7 @@ export function HabitHeatmap({ data, from, to, color = '#f97316', onSelect }: Ha
       </div>
       <div className="heatmap-key">
         <span>共打卡 {data.length} 天</span>
-        少{['#eeefe9', ...colors].map(tone => <i key={tone} style={{ background: tone }} />)}多
+        少{[empty, ...colors].map(tone => <i key={tone} style={{ background: tone }} />)}多
       </div>
     </div>
   )

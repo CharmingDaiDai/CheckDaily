@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/authStore'
 import { formatDate, today } from '@/lib/dates'
+import { checkInQueries, refreshUserQueries } from '@/lib/refreshQueries'
 import { fetchAllPages } from '@/lib/pagination'
 import { dateBounds, fetchStreakRows, mergeCheckIns, type CheckInRange, type StreakRow } from '@/lib/checkInData'
 import { toast } from '@/hooks/useToast'
@@ -12,7 +13,7 @@ const fields = 'id, habit_id, user_id, checked_at, note, created_at'
 export function useCheckIns({ habitId, startDate, endDate }: CheckInRange = {}, enabled = true) {
   const userId = useAuthStore(s => s.user?.id)
   return useQuery({
-    queryKey: ['checkIns', userId, habitId, startDate, endDate],
+    queryKey: ['checkIns', userId, habitId, startDate, endDate, Intl.DateTimeFormat().resolvedOptions().timeZone],
     queryFn: async ({ signal }): Promise<CheckIn[]> => {
       if (!userId) return []
       const { from, until } = dateBounds({ startDate, endDate })
@@ -94,6 +95,7 @@ function applyChanges(qc: QueryClient, userId: string | undefined, changes: Chan
     if (next !== old) qc.setQueryData(key, next, { updatedAt: query.state.dataUpdatedAt })
   }
   if (!noteOnly) {
+    void refreshUserQueries(qc, userId, ['insights'])
     const rows = writes.map(({ id, habit_id, checked_at }) => ({ id, habit_id, checked_at }))
     const state = qc.getQueryState(streaks)
     if (state && !state.isInvalidated) {
@@ -110,8 +112,7 @@ function applyChanges(qc: QueryClient, userId: string | undefined, changes: Chan
 
 async function reconcile(qc: QueryClient, userId?: string) {
   if (!userId) return
-  await Promise.all(['checkIns', 'streakCheckIns'].map(key =>
-    qc.invalidateQueries({ queryKey: [key, userId] })))
+  await refreshUserQueries(qc, userId, checkInQueries)
 }
 
 export function useCheckIn() {

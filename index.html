@@ -4,6 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f7f8f5" />
+    <style>
+      html { background: #f7f8f5 }
+      html[data-theme="dark"] { background: #161917; color-scheme: dark }
+    </style>
+    <script>
+      // Set the first paint before the application and stylesheets load.
+      (() => {
+        let saved
+        try { saved = localStorage.getItem('checkdaily-theme') } catch {}
+        if (saved === 'dark' || (saved !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.dataset.theme = 'dark'
+          document.querySelector('meta[name="theme-color"]').content = '#161917'
+        }
+      })()
+    </script>
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />

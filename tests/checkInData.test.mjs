@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { refreshUserQueries, checkInQueries } from '../src/lib/refreshQueries.ts'
 import { fetchAllPages } from '../src/lib/pagination.ts'
 import { dateBounds, fetchStreakRows, mergeCheckIns } from '../src/lib/checkInData.ts'
 import { localNoonIso, shiftDay } from '../src/lib/dates.ts'
@@ -68,4 +69,22 @@ test('a truncated streak page reports an error instead of shortening the streak'
   await assert.rejects(fetchStreakRows(day, async offset => ({
     data: offset ? [] : [row('a', 'a', -1)], count: offset ? null : 10, error: null,
   })), /不完整/)
+})
+
+test('a write cancels stale reads before refreshing only the affected account and query families', async () => {
+  const calls = []
+  const client = {
+    cancelQueries: async ({ queryKey }) => {
+      await Promise.resolve()
+      calls.push(['cancel', ...queryKey])
+    },
+    invalidateQueries: async ({ queryKey }) => calls.push(['invalidate', ...queryKey]),
+  }
+  await refreshUserQueries(client, 'a', ['insights'])
+  assert.deepEqual(calls, [['cancel', 'insights', 'a'], ['invalidate', 'insights', 'a']])
+  calls.length = 0
+  await refreshUserQueries(client, 'b', checkInQueries)
+  assert.deepEqual(calls.filter(([action]) => action === 'invalidate'), [
+    ['invalidate', 'checkIns', 'b'], ['invalidate', 'streakCheckIns', 'b'], ['invalidate', 'insights', 'b'],
+  ])
 })

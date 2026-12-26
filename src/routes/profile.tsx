@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { ArrowUpRight, ChevronRight, Download, KeyRound, LogOut, Mail, Upload, type LucideIcon } from 'lucide-react'
+import { ThemePicker } from '@/components/ThemePicker'
 import { Avatar } from '@/components/layout/Brand'
 import { Button } from '@/components/ui/button'
 import { EmailField, PasswordField } from '@/components/ui/input'
@@ -97,7 +98,7 @@ function BackupDialog({ preview, onClose, onRefresh }: {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const busy = refreshing || importer.isPending
-  const changes = plan.habits.length + plan.combos.length + plan.checkIns.length
+  const changes = plan.habits.length + plan.combos.length + plan.checkIns.length + Number(!!plan.dashboard)
   const groups = [
     ['习惯', source.habits.length, plan.habits.length],
     ['快捷组合', source.combos.length, plan.combos.length],
@@ -135,12 +136,15 @@ function BackupDialog({ preview, onClose, onRefresh }: {
           {source.version === 1 ? '旧版备份' : `备份格式 v${source.version}`}
         </p>
         <div className="form-group">
+          {source.dashboard && <div className="quota"><strong>本机首页设置</strong>
+            <span>{plan.dashboard ? '将恢复' : '保留当前设置'}</span></div>}
           {groups.map(([label, total, added]) => (
             <div className="quota" key={label}>
               <strong>{label}</strong><span>新增 {added} · 已有 {total - added}</span>
             </div>
           ))}
         </div>
+        {source.dashboard && <p className="muted">首页设置包括排序、分组和显示选项，仅在此设备生效。外观主题保持不变。</p>}
         {error ? (
           <p className="form-error" role="alert">{error} 已写入的数据会保留。请重新核对，再导入剩余数据。</p>
         ) : changes ? (
@@ -200,7 +204,7 @@ function ProfilePage() {
       link.download = `打卡数据-${today()}.json`
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-      toast.success(`已导出 ${content.habits.length} 项习惯、${content.combos.length} 个组合和 ${content.checkIns.length} 条记录`)
+      toast.success(`已导出 ${content.habits.length} 项习惯、${content.combos.length} 个组合和 ${content.checkIns.length} 条记录${content.dashboard ? '及首页设置' : ''}`)
     } catch {
       toast.error('导出失败，请稍后重试')
     } finally {
@@ -215,6 +219,7 @@ function ProfilePage() {
         <Avatar email={email} />
         <div><h2>{email?.split('@')[0] || '个人账户'}</h2><p>{email}</p></div>
       </section>
+      <ThemePicker />
       <div className="settings-grid">
         <section className="panel">
           <h2>账户安全</h2>
@@ -223,9 +228,9 @@ function ProfilePage() {
         </section>
         <section className="panel">
           <h2>数据管理</h2>
-          <SettingRow icon={Download} title={exporting ? '正在导出…' : '导出数据'} hint="备份习惯、快捷组合与打卡记录"
+          <SettingRow icon={Download} title={exporting ? '正在导出…' : '导出数据'} hint="备份习惯、组合、打卡与首页设置"
             onClick={handleExport} disabled={busy} busy={exporting} />
-          <SettingRow icon={Upload} title={parsing ? '正在核对…' : '导入数据'} hint="从 JSON 文件恢复，先预览并跳过已有记录"
+          <SettingRow icon={Upload} title={parsing ? '正在核对…' : '导入数据'} hint="预览备份，保留已有记录和首页设置"
             onClick={() => fileInput.current?.click()} disabled={busy} busy={parsing} />
           <input ref={fileInput} type="file" accept="application/json,.json" hidden
             onChange={event => {

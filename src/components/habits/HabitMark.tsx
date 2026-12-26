@@ -7,7 +7,10 @@ export function HabitMark({ habit }: { habit?: Pick<Habit, 'color' | 'icon'> }) 
   const ink = swatches.find(swatch => swatch.value === color)?.ink ?? `color-mix(in srgb, ${color} 78%, #252820)`
   return (
     <span aria-hidden="true" className="habit-mark"
-      style={{ color: ink, backgroundColor: `color-mix(in srgb, ${color} 12%, white)` }}>
+      style={{
+        color: `color-mix(in srgb, ${ink} var(--mark-ink, 100%), white)`,
+        backgroundColor: `color-mix(in srgb, ${color} 12%, var(--surface, white))`,
+      }}>
       <HabitIcon icon={habit?.icon} />
     </span>
   )

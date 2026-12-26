@@ -1,3 +1,4 @@
+import { normalizeDashboard, type DashboardPreferences } from './dashboard.ts'
 import type { Habit, HabitCombo, CheckIn } from './database.types'
 
 export const BACKUP_VERSION = 2
@@ -10,6 +11,7 @@ export interface ExportPayload {
   version: number
   exportedAt?: string
   habits: BackupHabit[]
+  dashboard?: DashboardPreferences
   combos: BackupCombo[]
   checkIns: BackupCheckIn[]
 }
@@ -17,6 +19,7 @@ export interface ExportPayload {
 export interface ImportPlan {
   userId: string
   habits: BackupHabit[]
+  dashboard?: DashboardPreferences
   combos: BackupCombo[]
   checkIns: BackupCheckIn[]
   sameNameCount: number
@@ -95,7 +98,25 @@ export function parseExportPayload(raw: unknown): ExportPayload {
     }
   })
   const exportedAt = root.exportedAt == null ? undefined : timestamp(root.exportedAt, '备份时间')
-  return { version, exportedAt, habits, combos, checkIns }
+  const dashboard = root.dashboard == null ? undefined : normalizeDashboard(record(root.dashboard, '首页偏好'))
+  if (dashboard) {
+    dashboard.order = dashboard.order.filter(id => habitIds.has(id))
+    dashboard.groups = Object.fromEntries(Object.entries(dashboard.groups).filter(([id]) => habitIds.has(id)))
+  }
+  return { version, exportedAt, habits, combos, checkIns, dashboard }
+}
+
+export function importSummary(plan: ImportPlan, dashboardRestored: boolean) {
+  const parts: string[] = []
+  if (plan.habits.length) parts.push(`${plan.habits.length} 项习惯`)
+  if (plan.combos.length) parts.push(`${plan.combos.length} 个组合`)
+  if (plan.checkIns.length) parts.push(`${plan.checkIns.length} 条打卡记录`)
+  if (dashboardRestored && !parts.length) return '已恢复本机首页设置'
+  if (dashboardRestored) parts.push('本机首页设置')
+  const messages = []
+  if (parts.length) messages.push('已恢复 ' + parts.join('、'))
+  if (plan.dashboard && !dashboardRestored) messages.push('已保留当前首页设置')
+  return messages.join('，') || '没有需要恢复的新数据'
 }
 
 // Deterministic, account-scoped UUIDs let a retry find committed rows even after
@@ -129,6 +150,15 @@ export async function planImport(userId: string, source: ExportPayload, current:
     if (names.has(habit.name.trim())) plan.sameNameCount++
     names.add(habit.name.trim())
     plan.habits.push({ ...habit, id })
+  }
+  if (source.dashboard && !current.dashboard) {
+    const { order, groups } = source.dashboard
+    plan.dashboard = {
+      ...source.dashboard,
+      order: order.flatMap(key => habitMap.get(key) ?? []),
+      groups: Object.fromEntries(Object.entries(groups)
+        .filter(([key]) => habitMap.has(key)).map(([key, name]) => [habitMap.get(key)!, name])),
+    }
   }
   const comboIds = new Set(current.combos.map(row => row.id))
   for (const combo of source.combos) {

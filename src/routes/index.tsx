@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import {
   ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, CircleCheck, LayoutGrid, List,
-  ListFilter, Plus, Search, Sprout, X,
+  ListFilter, Plus, Search, SlidersHorizontal, Sprout, X,
 } from 'lucide-react'
 import { useHabits } from '@/hooks/useHabits'
 import { getCurrentAuth } from '@/hooks/useAuth'
 import { useCheckIns, useStreakCheckIns } from '@/hooks/useCheckIns'
 import { useLocalDay } from '@/hooks/useLocalDay'
+import { useDashboardPreferences } from '@/hooks/usePreferences'
+import { dashboardSections } from '@/lib/dashboard'
+import { DashboardSettings } from '@/components/habits/DashboardSettings'
 import { HabitCard } from '@/components/habits/HabitCard'
 import { HabitForm } from '@/components/habits/HabitForm'
 import { CheckInDayDetailDialog } from '@/components/habits/CheckInDayDetailDialog'
@@ -71,12 +74,14 @@ function Dashboard() {
   const last7 = getLast7Days(day)
   const all = useHabits(true)
   const habits = (all.data ?? []).filter(habit => !habit.archived)
-  const recent = useCheckIns({ startDate: last7[0], endDate: day })
+  const [preferences, savePreferences] = useDashboardPreferences()
+  const { compact, showWeek, showCombos } = preferences
+  const recent = useCheckIns({ startDate: showWeek ? last7[0] : day, endDate: day })
   const streaks = useStreakCheckIns()
-  const [compact, setCompact] = useState(() => localStorage.getItem('dashboard-compact') === 'true')
-  const [dialog, setDialog] = useState<'new' | 'backdate' | null>(null)
+  const [fold, setFold] = useState<{ day: string; collapsed: boolean } | null>(null)
+  const collapsed = fold?.day === day ? fold.collapsed : preferences.collapsed
+  const [dialog, setDialog] = useState<'new' | 'backdate' | 'settings' | null>(null)
   const [detailDate, setDetailDate] = useState('')
-  const [collapsed, setCollapsed] = useState(false)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [onlyPending, setOnlyPending] = useState(false)
@@ -98,10 +103,8 @@ function Dashboard() {
     summarizeStreaks(streaks.data ?? [], day).streakByHabit, [streaks.data, day])
   const done = habits.filter(habit => counts.has(habit.id)).length
   const term = query.trim().toLowerCase()
-  const filtered = habits.filter(habit => habit.name.toLowerCase().includes(term))
-  const pending = filtered.filter(habit => !counts.has(habit.id))
-  const completed = filtered.filter(habit => counts.has(habit.id))
-  const showCompleted = !onlyPending && completed.length > 0
+  const { pending, completed, completedCount } = dashboardSections(habits, preferences, counts, term)
+  const showCompleted = !onlyPending && completedCount > 0
   const expanded = !collapsed || !!term
 
   // A completed item can leave the visible list when the cache changes.
@@ -109,7 +112,7 @@ function Dashboard() {
     const action = lastAction.current
     if (!action || (counts.get(action.id) ?? 0) <= action.count) return
     lastAction.current = null
-    if (!onlyPending && !collapsed) return
+    if (!onlyPending && expanded) return
     const frame = requestAnimationFrame(() => {
       if (document.activeElement !== document.body) return
       const target = document.querySelector<HTMLElement>('.habit-row:not(.habit-row-done) .habit-check-button')
@@ -117,7 +120,7 @@ function Dashboard() {
       target?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
-  }, [counts, onlyPending, collapsed])
+  }, [counts, onlyPending, expanded])
 
   function renderHabit(habit: Habit) {
     return (
@@ -134,16 +137,25 @@ function Dashboard() {
   }
 
   // Keep a single keyed list so moving a row preserves focus and its repeat guard.
-  const rows = pending.map(renderHabit)
+  function renderGroups(groups: typeof pending, section: string) {
+    return groups.flatMap(group => {
+      const content = group.habits.map(renderHabit)
+      if (group.name) content.unshift(
+        <h3 key={section + ':' + group.name} className="habit-group-title">{group.name}<span>{group.habits.length}</span></h3>
+      )
+      return content
+    })
+  }
+  const rows = renderGroups(pending, 'pending')
   if (showCompleted) {
     rows.push(
       <button key="divider" className="completed-toggle" aria-expanded={expanded} disabled={!!term}
-        onClick={() => setCollapsed(value => !value)}>
-        <CheckCheck size={17} />已完成 · {completed.length}
+        onClick={() => setFold({ day, collapsed: !collapsed })}>
+        <CheckCheck size={17} />已完成 · {completedCount}
         {!term && <ChevronDown size={16} />}
       </button>
     )
-    if (expanded) rows.push(...completed.map(renderHabit))
+    if (expanded) rows.push(...renderGroups(completed, 'done'))
   }
 
   const newButton = <Button onClick={() => setDialog('new')}><Plus />新建习惯</Button>
@@ -173,7 +185,7 @@ function Dashboard() {
           </EmptyState>
         </section>
       ) : (
-        <div className="dashboard-layout">
+        <div className={cn('dashboard-layout', !showWeek && !showCombos && 'list-only')}>
           <section className="panel habit-panel" aria-label="今日清单" aria-busy={recent.isFetching || all.isFetching}>
             <div className="panel-head">
               <h2>今日清单<span className="count">{habits.length}</span>
@@ -187,8 +199,12 @@ function Dashboard() {
                 <button className="icon-btn filter-btn" aria-pressed={onlyPending} aria-label="只看未打卡" title="只看未打卡"
                   onClick={() => setOnlyPending(value => !value)}><ListFilter size={18} /><span>未打卡</span></button>
                 <button className="icon-btn" aria-label="紧凑视图" aria-pressed={compact} title={compact ? '列表视图' : '紧凑视图'}
-                  onClick={() => { localStorage.setItem('dashboard-compact', String(!compact)); setCompact(!compact) }}>
+                  onClick={() => savePreferences({ ...preferences, compact: !compact })}>
                   {compact ? <List size={18} /> : <LayoutGrid size={18} />}
+                </button>
+                <button type="button" className="icon-btn" aria-label="自定义首页" title="自定义首页"
+                  aria-haspopup="dialog" onClick={() => setDialog('settings')}>
+                  <SlidersHorizontal size={18} />
                 </button>
               </div>
             </div>
@@ -204,17 +220,17 @@ function Dashboard() {
               <div className={cn('habit-list', compact && 'compact')}>{rows}</div>
             )}
           </section>
-          <aside className="dashboard-aside">
-            <section className="panel week-panel">
+          {(showWeek || showCombos) && <aside className={cn('dashboard-aside', (!showWeek || !showCombos) && 'single')}>
+            {showWeek && <section className="panel week-panel">
               <div className="panel-head">
                 <h2>近 7 天</h2>
                 <Link className="text-btn" to="/stats">查看统计<ArrowUpRight /></Link>
               </div>
               <p className="week-total"><strong>{recent.data?.length ?? 0}</strong> 次打卡</p>
               <WeekBars dates={last7} records={recent.data ?? []} onSelect={setDetailDate} />
-            </section>
-            <QuickCombos habits={habits} counts={counts} />
-          </aside>
+            </section>}
+            {showCombos && <QuickCombos habits={habits} counts={counts} />}
+          </aside>}
         </div>
       )}
 
@@ -225,6 +241,12 @@ function Dashboard() {
           setQuery('')
         }} />
       </ModalOverlay>
+      {dialog === 'settings' && <DashboardSettings open habits={habits} value={preferences}
+        onOpenChange={() => setDialog(null)} onSave={next => {
+          if (!savePreferences(next)) return false
+          if (next.collapsed !== preferences.collapsed) setFold(null)
+          return true
+        }} />}
       {dialog === 'backdate' && <BackdateSheet key={day} open onOpenChange={() => setDialog(null)} habits={habits} />}
       <CheckInDayDetailDialog open={!!detailDate} onOpenChange={() => setDetailDate('')}
         dateLabel={detailDate ? formatDate(detailDate, 'M月d日') : ''}

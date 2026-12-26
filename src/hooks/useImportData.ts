@@ -2,7 +2,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/authStore'
 import { toast } from '@/hooks/useToast'
-import { BACKUP_VERSION, parseExportPayload, type ImportPlan, type ExportPayload } from '@/lib/backup'
+import { BACKUP_VERSION, importSummary, parseExportPayload, type ImportPlan, type ExportPayload } from '@/lib/backup'
+import { preferenceValue, restoreDashboard, savedDashboard } from '@/lib/preferences'
+import { checkInQueries, refreshUserQueries, type UserQuery } from '@/lib/refreshQueries'
 import { fetchAllPages } from '@/lib/pagination'
 
 export async function readBackup(userId: string): Promise<ExportPayload> {
@@ -18,7 +20,8 @@ export async function readBackup(userId: string): Promise<ExportPayload> {
       .order('created_at').order('id').range(from, to)),
   ])
   if (userId !== useAuthStore.getState().user?.id) throw new Error('登录账户已变更，请重新操作')
-  return parseExportPayload({ version: BACKUP_VERSION, exportedAt: new Date().toISOString(), habits, checkIns, combos })
+  const dashboard = savedDashboard(preferenceValue(userId, 'dashboard'))
+  return parseExportPayload({ dashboard, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), habits, checkIns, combos })
 }
 
 async function insertBatches<T>(
@@ -44,13 +47,17 @@ export function useImportData() {
         await insertBatches(userId, habits, '习惯', rows => supabase.from('habits').insert(rows, { defaultToNull: false }))
         await insertBatches(userId, combos, '组合', rows => supabase.from('habit_combos').insert(rows, { defaultToNull: false }))
         await insertBatches(userId, checkIns, '打卡记录', rows => supabase.from('check_ins').insert(rows, { defaultToNull: false }))
+        if (userId !== useAuthStore.getState().user?.id) throw new Error('登录账户已变更，请重新核对')
+        const restored = plan.dashboard ? restoreDashboard(userId, plan.dashboard) : false
+        return importSummary(plan, restored)
       } finally {
         // A failed request can still follow successful batches.
-        for (const key of ['habits', 'combos', 'checkIns', 'streakCheckIns']) {
-          void qc.invalidateQueries({ queryKey: [key, userId] })
-        }
+        const keys: UserQuery[] = []
+        if (habits.length) keys.push('habits')
+        if (combos.length) keys.push('combos')
+        if (checkIns.length) keys.push(...checkInQueries)
+        void refreshUserQueries(qc, userId, keys)
       }
-      return `已恢复 ${habits.length} 项习惯、${combos.length} 个组合和 ${checkIns.length} 条打卡记录`
     },
     onSuccess: message => toast.success(message, { duration: 6000 }),
   })

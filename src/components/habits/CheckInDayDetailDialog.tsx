@@ -3,7 +3,7 @@ import { NotebookPen, Pencil, Trash2 } from 'lucide-react'
 import { ModalOverlay } from '@/components/ui/modal-overlay'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
-import { EmptyState } from '@/components/ui/Feedback'
+import { EmptyState, LoadingRows, LoadError } from '@/components/ui/Feedback'
 import { formatDate, formatTime } from '@/lib/utils'
 import { useDeleteCheckIn, useUpdateCheckIn } from '@/hooks/useCheckIns'
 import { toast } from '@/hooks/useToast'
@@ -15,10 +15,14 @@ interface CheckInDayDetailDialogProps {
   onOpenChange: (open: boolean) => void
   dateLabel: string
   checkIns: CheckIn[]
+  loading?: boolean
+  retryLoad?: () => void
   habitsMap: Record<string, Pick<Habit, 'name' | 'color' | 'icon'>>
 }
 
-export function CheckInDayDetailDialog({ open, onOpenChange, dateLabel, checkIns, habitsMap }: CheckInDayDetailDialogProps) {
+export function CheckInDayDetailDialog({
+  open, onOpenChange, dateLabel, checkIns, habitsMap, loading, retryLoad,
+}: CheckInDayDetailDialogProps) {
   const update = useUpdateCheckIn()
   const remove = useDeleteCheckIn()
   const [action, setAction] = useState<{ id: string; kind: 'edit' | 'delete' } | null>(null)
@@ -41,7 +45,9 @@ export function CheckInDayDetailDialog({ open, onOpenChange, dateLabel, checkIns
   return (
     <ModalOverlay open={open} title={`${dateLabel} · 打卡明细`} busy={busy}
       onOpenChange={value => { setAction(null); setNote(''); onOpenChange(value) }}>
-      {!records.length ? <EmptyState icon={NotebookPen} title="这一天还没有打卡记录" /> : (
+      {retryLoad ? <LoadError message="当天记录加载失败" onRetry={retryLoad} />
+        : loading ? <LoadingRows count={2} />
+        : !records.length ? <EmptyState icon={NotebookPen} title="这一天还没有打卡记录" /> : (
         <>
           <p className="muted">共打卡 {records.length} 次</p>
           {records.map(record => {
