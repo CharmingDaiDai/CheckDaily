@@ -87,13 +87,12 @@ export function getLast30Days(): string[] {
   })
 }
 
-export function computeStreak(dates: string[]): number {
+export function computeStreak(dates: string[], todayStr = today()): number {
   if (!dates.length) return 0
   const sorted = [...new Set(dates)].sort().reverse()
-  const todayStr = today()
   // 宽容逻辑：若今天还没打卡，从昨天开始计算，给用户当天时间
   const yesterday = (() => {
-    const d = new Date()
+    const d = parseLocalDate(todayStr)
     d.setDate(d.getDate() - 1)
     return formatDate(d)
   })()

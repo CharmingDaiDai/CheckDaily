@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Check, AlertCircle } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
+import { Brand } from '@/components/layout/Brand'
+import { Spinner } from '@/components/ui/spinner'
 import { initializeAuth, getAuthCallbackError, authErrorMessage } from '@/lib/auth'
 import { useAuthStore } from '@/store/authStore'
 import { Button } from '@/components/ui/button'
@@ -33,25 +35,21 @@ function AuthCallback() {
   }, [navigate])
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-6">
-      <div className="surface-frame w-full max-w-sm flex flex-col items-center gap-4 px-7 py-6 text-center">
-        <div className="w-14 h-14 rounded-[0.9rem] bg-brand-600 flex items-center justify-center">
-          {error ? <AlertCircle className="w-8 h-8 text-white" /> : <Check className="w-8 h-8 text-white" />}
-        </div>
+    <main className="center-page">
+      <Brand />
+      <section className="panel callback-panel">
         {error ? (
           <>
-            <h1 className="text-lg font-semibold">未能完成登录</h1>
-            <p role="alert" className="text-sm leading-relaxed text-[var(--color-ink-700)]">{error}</p>
-            <Button onClick={() => void navigate({ to: '/login', replace: true })}>返回登录，重新发送邮件</Button>
+            <AlertCircle size={28} />
+            <h1>未能完成登录</h1>
+            <p role="alert" className="muted">{error}</p>
+            <Button onClick={() => void navigate({ to: '/login', replace: true })}>返回登录</Button>
           </>
         ) : (
-          <div role="status" className="flex items-center gap-2 text-[var(--color-ink-600)]">
-            <div className="w-4 h-4 border-2 border-brand-500/30 border-t-brand-500 rounded-full motion-safe:animate-spin" />
-            正在验证登录会话…
-          </div>
+          <p role="status" className="inline-pair muted"><Spinner variant="brand" />正在验证登录会话…</p>
         )}
-      </div>
-    </div>
+      </section>
+    </main>
   )
 }
 

@@ -1,12 +1,6 @@
-import { useState, useCallback, useId } from 'react'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+import { useState } from 'react'
+import { ModalOverlay } from './modal-overlay'
+import { Button } from './button'
 
 interface ConfirmDialogProps {
   open: boolean
@@ -21,112 +15,38 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  confirmText = '确认',
-  cancelText = '取消',
-  variant = 'default',
-  loading = false,
-  onConfirm,
+  open, onOpenChange, title, description, confirmText = '确认', cancelText = '取消',
+  variant = 'default', loading = false, onConfirm,
 }: ConfirmDialogProps) {
   const [pending, setPending] = useState(false)
-  const descriptionId = useId()
-  const isLoading = loading || pending
+  const [failed, setFailed] = useState(false)
+  const busy = loading || pending
+  const close = () => { setFailed(false); onOpenChange(false) }
 
-  const handleConfirm = async () => {
+  async function confirm() {
+    if (busy) return
     setPending(true)
+    setFailed(false)
     try {
       await onConfirm()
-      onOpenChange(false)
+      close()
+    } catch {
+      setFailed(true)
     } finally {
       setPending(false)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-w-xs"
-        role="alertdialog"
-        aria-describedby={description ? descriptionId : undefined}
-      >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        {description && (
-          <DialogDescription id={descriptionId} className="text-sm text-stone-500 -mt-1">
-            {description}
-          </DialogDescription>
-        )}
-        <div className="flex gap-3 mt-2">
-          <Button
-            variant="outline"
-            className="flex-1"
-            autoFocus={variant === 'danger'}
-            onClick={() => onOpenChange(false)}
-            disabled={isLoading}
-          >
-            {cancelText}
-          </Button>
-          <Button
-            variant={variant === 'danger' ? 'danger' : 'default'}
-            className="flex-1"
-            onClick={() => void handleConfirm()}
-            isLoading={isLoading}
-            loadingText="处理中…"
-            requestGuard
-          >
-            {confirmText}
-          </Button>
+    <ModalOverlay alert open={open} onOpenChange={close} title={title} busy={busy} className="confirm-box">
+      <div className="form-stack">
+        {description && <p className="muted">{description}</p>}
+        {failed && <p className="form-error" role="alert">操作未完成，请检查网络后重试。</p>}
+        <div className="form-actions">
+          <Button variant="outline" onClick={close} disabled={busy}>{cancelText}</Button>
+          <Button variant={variant} onClick={() => void confirm()} isLoading={busy}>{confirmText}</Button>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </ModalOverlay>
   )
-}
-
-/** Hook to simplify confirm dialog usage */
-export function useConfirmDialog() {
-  const [state, setState] = useState<{
-    open: boolean
-    title: string
-    description?: string
-    confirmText?: string
-    variant?: 'default' | 'danger'
-    resolve?: (confirmed: boolean) => void
-  }>({ open: false, title: '' })
-
-  const confirm = useCallback((opts: {
-    title: string
-    description?: string
-    confirmText?: string
-    variant?: 'default' | 'danger'
-  }) => {
-    return new Promise<boolean>((resolve) => {
-      setState({ ...opts, open: true, resolve })
-    })
-  }, [])
-
-  const dialog = (
-    <ConfirmDialog
-      open={state.open}
-      onOpenChange={(open) => {
-        if (!open) {
-          state.resolve?.(false)
-          setState((s) => ({ ...s, open: false }))
-        }
-      }}
-      title={state.title}
-      description={state.description}
-      confirmText={state.confirmText}
-      variant={state.variant}
-      onConfirm={() => {
-        state.resolve?.(true)
-        setState((s) => ({ ...s, open: false }))
-      }}
-    />
-  )
-
-  return { confirm, dialog }
 }

@@ -1,271 +1,117 @@
-import { getCurrentAuth } from '@/hooks/useAuth'
-import { useMemo, useState, lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
-import { ArrowLeft, Flame, Trophy, Target, Hash, Trash2, ChevronLeft, ChevronRight, Inbox } from 'lucide-react'
-const HabitHeatmap = lazy(() => import('@/components/charts/HabitHeatmap'))
+import { ArrowLeft, CalendarDays, Flame, Hash, Inbox, Target, Trash2, Trophy } from 'lucide-react'
+import { getCurrentAuth } from '@/hooks/useAuth'
+import { useStats } from '@/hooks/useStats'
+import { useLocalDay } from '@/hooks/useLocalDay'
+import { useDeleteCheckIn } from '@/hooks/useCheckIns'
 import { TrendLineChart } from '@/components/charts/LineCharts'
 import { StatCard } from '@/components/charts/StatCard'
-import { Skeleton } from '@/components/ui/skeleton'
+import { YearPicker } from '@/components/charts/YearPicker'
+import { EmptyState, LoadError, LoadingRows } from '@/components/ui/Feedback'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { useHabits } from '@/hooks/useHabits'
-import { useCheckIns, useYearlyCheckInCounts, useDeleteCheckIn } from '@/hooks/useCheckIns'
-import {
-  formatDate,
-  formatTime,
-  getLast30Days,
-  computeStreak,
-  computeLongestStreak,
-} from '@/lib/utils'
-import type { CalendarDatum } from '@/types'
-import { HabitIcon } from '@/lib/habitIcons'
-import { motion } from 'motion/react'
-import { pageChoreography, sectionReveal } from '@/lib/motion'
+import { HabitMark } from '@/components/habits/HabitMark'
+import { formatDate, formatTime } from '@/lib/utils'
+import type { CheckIn } from '@/types'
+
+const HabitHeatmap = lazy(() => import('@/components/charts/HabitHeatmap'))
 
 function HabitStatsPage() {
   const { habitId } = Route.useParams()
-  const { data: habits } = useHabits()
-  const habit = habits?.find((h) => h.id === habitId)
-
-  const currentYear = new Date().getFullYear()
-  const [selectedYear, setSelectedYear] = useState(currentYear)
-  const queryStart = selectedYear === currentYear ? `${selectedYear - 1}-12-01` : `${selectedYear}-01-01`
-  const { data: allCheckIns, isLoading } = useCheckIns({
-    habitId,
-    startDate: queryStart,
-    endDate: `${selectedYear}-12-31`,
-  })
-  const { data: yearCounts } = useYearlyCheckInCounts(habitId, selectedYear)
-  const deleteCheckIn = useDeleteCheckIn()
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
-  const [displayCount, setDisplayCount] = useState(60)
-
-  const allDates = useMemo(
-    () => (allCheckIns ?? []).map((ci) => formatDate(ci.checked_at)),
-    [allCheckIns]
-  )
-  const streak = computeStreak(allDates)
-  const longest = computeLongestStreak(allDates)
-  const yearStart = `${selectedYear}-01-01`
-  const total = useMemo(
-    () => (allCheckIns ?? []).filter((ci) => formatDate(ci.checked_at) >= yearStart).length,
-    [allCheckIns, yearStart]
-  )
-  const uniqueDays = useMemo(
-    () => new Set((allCheckIns ?? []).filter((ci) => formatDate(ci.checked_at) >= yearStart).map((ci) => formatDate(ci.checked_at))).size,
-    [allCheckIns, yearStart]
-  )
-  const avgPerDay = uniqueDays > 0 ? (total / uniqueDays).toFixed(1) : '0'
-
-  // Heatmap
-  const heatmapData = useMemo<CalendarDatum[]>(() => {
-    return Object.entries(yearCounts ?? {}).map(([day, value]) => ({ day, value }))
-  }, [yearCounts])
-
-  // 30 day line chart
-  const last30 = useMemo(() => getLast30Days(), [])
-  const lineData = useMemo(() => {
-    const countByDate: Record<string, number> = {}
-    for (const ci of allCheckIns ?? []) {
-      const d = formatDate(ci.checked_at)
-      countByDate[d] = (countByDate[d] ?? 0) + 1
-    }
-    return last30.map((d) => ({
-      label: String(new Date(d).getDate()),
-      count: countByDate[d] ?? 0,
-    }))
-  }, [allCheckIns, last30])
-
-  // Group by date for history list
-  const groupedHistory = useMemo(() => {
-    const groups: Record<string, typeof allCheckIns> = {}
-    const yearRecords = (allCheckIns ?? []).filter((ci) => formatDate(ci.checked_at) >= yearStart)
-    for (const ci of yearRecords.slice(0, displayCount)) {
-      const d = formatDate(ci.checked_at)
-      if (!groups[d]) groups[d] = []
-      groups[d]!.push(ci)
-    }
-    return Object.entries(groups).sort((a, b) => b[0].localeCompare(a[0]))
-  }, [allCheckIns, displayCount, yearStart])
-
-  function handleDelete(id: string) {
-    setDeleteTarget(id)
+  const day = useLocalDay()
+  const currentYear = Number(day.slice(0, 4))
+  const [selectedYear, setSelectedYear] = useState(Route.useSearch().year)
+  const year = selectedYear ?? currentYear
+  const stats = useStats(year, day, habitId)
+  const habit = stats.habits.find(item => item.id === habitId)
+  const remove = useDeleteCheckIn()
+  const [target, setTarget] = useState<CheckIn | null>(null)
+  const [limit, setLimit] = useState(60)
+  const total = stats.yearRecords.length
+  const days = stats.yearDates.length
+  const lineData = stats.last30.map((date, index) => ({
+    label: index % 5 === 0 ? formatDate(date, 'MM-dd') : '',
+    date,
+    count: stats.byDate.get(date)?.length ?? 0,
+  }))
+  const history = new Map<string, CheckIn[]>()
+  for (const item of stats.yearRecords.slice(0, limit)) {
+    const date = formatDate(item.checked_at)
+    if (!history.has(date)) history.set(date, [])
+    history.get(date)?.push(item)
   }
 
-  const color = habit?.color ?? '#f97316'
-
   return (
-    <motion.div
-      className="app-page pb-32 md:pb-10 space-y-6"
-      variants={pageChoreography}
-      initial="initial"
-      animate="animate"
-    >
-      {/* Header */}
-      <div>
-        <Link to="/stats" className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] px-2 -ml-2 text-sm text-[var(--color-ink-500)] font-semibold hover:text-[var(--color-ink-700)] hover:bg-white/48 active:scale-[0.98] transition-all mb-4">
-          <ArrowLeft className="w-3.5 h-3.5" strokeWidth={2.5} />
-          返回统计
-        </Link>
-
-        {habit ? (
-          <div className="flex items-center gap-3">
-            <div
-              className="w-12 h-12 rounded-[var(--radius-control)] border border-white/58 shadow-[inset_0_1px_0_rgb(255_255_255/0.66)] flex items-center justify-center text-2xl"
-              style={{ backgroundColor: color + '18' }}
-            >
-              <HabitIcon icon={habit.icon} className="w-6 h-6" color={color} fallback="📌" />
-            </div>
-            <div>
-              <h1 className="headline-premium text-[2.08rem] sm:text-[2.42rem] text-[var(--color-ink-950)]">{habit.name}</h1>
-              <div className="flex items-center gap-2 mt-0.5">
-                <button
-                  className="h-8 w-8 rounded-[var(--radius-control)] inline-flex items-center justify-center text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)] hover:bg-white/58 active:scale-95 transition-all"
-                  onClick={() => setSelectedYear(y => y - 1)}
-                  aria-label="上一年"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-sm text-[var(--color-ink-500)] font-medium">{selectedYear} 年度统计</span>
-                <button
-                  className="h-8 w-8 rounded-[var(--radius-control)] inline-flex items-center justify-center text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)] hover:bg-white/58 active:scale-95 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                  onClick={() => setSelectedYear(y => y + 1)}
-                  disabled={selectedYear >= currentYear}
-                  aria-label="下一年"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <Skeleton className="h-12 w-40 rounded-xl" />
-        )}
-      </div>
-
-      {/* Stats */}
-      <motion.div variants={sectionReveal} className="grid grid-cols-2 gap-3">
-        <StatCard label="当前连续" value={`${streak} 天`} icon={Flame} iconColor={color} loading={isLoading} primary />
-        <StatCard label="全年总计" value={total} sublabel="次" icon={Hash} iconColor={color} loading={isLoading} />
-        <StatCard label="最长连续" value={`${longest} 天`} icon={Trophy} iconColor={color} loading={isLoading} />
-        <StatCard label="日均次数" value={avgPerDay} sublabel="次/打卡日" icon={Target} iconColor={color} loading={isLoading} />
-      </motion.div>
-
-      {/* Heatmap */}
-      <motion.div variants={sectionReveal} className="surface-frame rounded-[var(--radius-card-lg)] p-5">
-        <div className="text-sm font-semibold text-[var(--color-ink-500)] mb-4 pb-3 border-b luxury-divider">{selectedYear} 年日历热力图</div>
-        {isLoading ? (
-          <Skeleton className="h-40 w-full" />
-        ) : (
-          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
-            <HabitHeatmap
-              data={heatmapData}
-              from={`${selectedYear}-01-01`}
-              to={`${selectedYear}-12-31`}
-              color={color}
-            />
-          </Suspense>
-        )}
-      </motion.div>
-
-      {/* 30-day trend */}
-      <div className="surface-frame rounded-[var(--radius-card-lg)] p-5">
-        <div className="text-sm font-semibold text-[var(--color-ink-500)] mb-4 pb-3 border-b luxury-divider">近30天趋势</div>
-        {isLoading ? (
-          <Skeleton className="h-48 w-full" />
-        ) : (
-          <TrendLineChart data={lineData} color={color} height={170} />
-        )}
-      </div>
-
-      {/* History list */}
-      <div className="surface-frame rounded-[var(--radius-card-lg)] overflow-hidden">
-        <div className="px-5 py-4 border-b luxury-divider">
-          <span className="font-bold text-[var(--color-ink-800)] text-sm">打卡历史</span>
-          <span className="text-xs text-[var(--color-ink-500)] font-medium ml-2">
-            {total} 条
-          </span>
+    <div className="app-page stats-page">
+      <Link to="/stats" className="text-btn report-back"><ArrowLeft />返回统计</Link>
+      <header className="page-head">
+        <div className="habit-title">
+          {habit && <HabitMark habit={habit} />}
+          <h1>{habit?.name ?? '习惯详情'}</h1>
         </div>
-
-        {isLoading ? (
-          <div className="p-5 space-y-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-12" />
-            ))}
-          </div>
-        ) : groupedHistory.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 text-[var(--color-ink-500)] gap-3">
-            <div className="w-16 h-16 rounded-[var(--radius-card-lg)] bg-white/62 border border-white/70 flex items-center justify-center">
-              <Inbox className="w-7 h-7 text-[var(--color-ink-500)]" strokeWidth={1.5} />
-            </div>
-            <span className="text-sm font-medium">暂无记录</span>
-          </div>
-        ) : (
-          <div>
-            {groupedHistory.map(([date, records]) => (
-              <div key={date}>
-                <div className="px-5 py-2 bg-white/42 text-xs font-semibold text-[var(--color-ink-500)]">
-                  {new Date(date).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}
-                  <span className="ml-2 text-[var(--color-ink-500)]">{records?.length} 次</span>
-                </div>
-                {records?.map((ci) => (
-                  <div key={ci.id} className="ios-list-row flex items-start gap-3 px-5 py-3 border-b luxury-divider last:border-b-0 group">
-                    <div className="text-xs font-semibold text-[var(--color-ink-500)] mt-0.5 shrink-0 w-12">
-                      {formatTime(ci.checked_at)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      {ci.note ? (
-                        <div className="text-sm text-[var(--color-ink-600)] font-medium">{ci.note}</div>
-                      ) : (
-                        <div className="text-sm text-[var(--color-ink-500)] font-medium">无备注</div>
-                      )}
-                      {formatDate(ci.checked_at) !== formatDate(ci.created_at) && (
-                        <span className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 font-medium">
-                          补
-                        </span>
-                      )}
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="shrink-0 opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-[var(--color-ink-300)] hover:text-red-500 hover:bg-red-50"
-                      onClick={() => handleDelete(ci.id)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+        <YearPicker year={year} onChange={value => { setSelectedYear(value); setLimit(60) }} />
+      </header>
+      {stats.error ? <LoadError onRetry={stats.retry} /> : stats.loading ? <div className="panel"><LoadingRows count={4} /></div>
+        : !habit ? <EmptyState icon={Inbox} title="找不到这个习惯" /> : (
+          <>
+            <section className="panel metrics" aria-label="习惯概览">
+              {year === currentYear ? <StatCard label="当前连续" value={stats.streak} icon={Flame} unit="天" />
+                : <StatCard label="打卡天数" value={days} icon={CalendarDays} unit="天" />}
+              <StatCard label="最长连续" value={stats.longest} icon={Trophy} unit="天" />
+              <StatCard label="打卡日均" value={days ? (total / days).toFixed(1) : 0} icon={Target} unit="次" />
+              <StatCard label="全年总计" value={total} icon={Hash} unit="次" />
+            </section>
+            <section className="panel chart-panel detail-chart">
+              <h2>{year} 年打卡日历</h2>
+              {stats.heatmap.error ? <LoadError message="热力图未能同步" onRetry={() => void stats.heatmap.refetch()} />
+                : stats.heatmap.isLoading ? <LoadingRows count={2} /> : (
+                  <Suspense fallback={<LoadingRows count={2} />}>
+                    <HabitHeatmap data={stats.heatmapData} from={`${year}-01-01`} to={`${year}-12-31`} color={habit.color} />
+                  </Suspense>
+                )}
+            </section>
+            <section className="panel chart-panel detail-chart">
+              <h2>近 30 天趋势</h2>
+              <TrendLineChart data={lineData} color={habit.color} height={184} />
+            </section>
+            <section className="panel history">
+              <div className="panel-head"><h2>打卡历史<span className="count">{total} 条</span></h2><span className="muted">{year} 年</span></div>
+              {!history.size ? <EmptyState icon={Inbox} title="这一年还没有打卡记录" /> : (
+                Array.from(history, ([date, rows]) => (
+                  <div key={date}>
+                    <h3>{new Date(date + 'T00:00:00').toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}</h3>
+                    {rows.map(item => (
+                      <div className="history-row" key={item.id}>
+                        <time>{formatTime(item.checked_at)}</time>
+                        {date !== formatDate(item.created_at) && <small>补卡</small>}
+                        <p>{item.note || <span className="muted">无备注</span>}</p>
+                        <button className="icon-btn" onClick={() => setTarget(item)}
+                          aria-label={`删除 ${date} ${formatTime(item.checked_at)} 的打卡记录`}><Trash2 size={16} /></button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            ))}
-            {total > displayCount && (
-              <button
-                className="w-full py-3 text-xs font-semibold text-[var(--color-ink-500)] hover:text-brand-500 hover:bg-white/52 active:scale-[0.99] transition-all border-t luxury-divider"
-                onClick={() => setDisplayCount(n => n + 60)}
-              >
-                加载更多（还有 {total - displayCount} 条）
-              </button>
-            )}
-          </div>
+                ))
+              )}
+              {total > limit && <Button variant="ghost" onClick={() => setLimit(n => n + 60)}>加载更多（剩余 {total - limit} 条）</Button>}
+            </section>
+          </>
         )}
-      </div>
-
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}
-        title="确认删除这条打卡记录？"
-        description="删除后无法恢复。"
-        confirmText="删除"
-        variant="danger"
-        onConfirm={async () => {
-          if (deleteTarget) await deleteCheckIn.mutateAsync(deleteTarget)
-        }}
-      />
-    </motion.div>
+      <ConfirmDialog open={!!target} onOpenChange={() => setTarget(null)}
+        title="删除这条打卡记录？"
+        description={target ? `${formatDate(target.checked_at, 'M月d日')} ${formatTime(target.checked_at)} 的记录将被删除，无法恢复。` : undefined}
+        confirmText="删除" variant="danger"
+        onConfirm={async () => { if (target) await remove.mutateAsync(target.id) }} />
+    </div>
   )
 }
 
 export const Route = createFileRoute('/stats/$habitId')({
   component: HabitStatsPage,
+  validateSearch: (search: Record<string, unknown>): { year?: number } => {
+    const year = Number(search.year)
+    return Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() ? { year } : {}
+  },
   beforeLoad: async () => {
     const auth = await getCurrentAuth()
     if (!auth.user) throw redirect({ to: '/login' })

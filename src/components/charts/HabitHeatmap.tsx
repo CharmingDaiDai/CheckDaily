@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { ResponsiveCalendar } from '@nivo/calendar'
 import type { CalendarDatum } from '@/types'
 
@@ -11,31 +12,48 @@ interface HabitHeatmapProps {
 export function HabitHeatmap({ data, from, to, color = '#f97316' }: HabitHeatmapProps) {
   const max = Math.max(...data.map((d) => d.value), 1)
   const colors = generateColorScale(color)
+  const viewport = useRef<HTMLDivElement>(null)
+  const latest = data.reduce((last, item) => item.day > last ? item.day : last, from)
+
+  useEffect(() => {
+    const el = viewport.current
+    if (!el) return
+    const month = Number(latest.slice(5, 7)) - 1
+    el.scrollLeft = ((month + 0.5) / 12) * el.scrollWidth - el.clientWidth / 2
+  }, [latest])
 
   return (
-    <div className="w-full h-[160px]">
-      <ResponsiveCalendar
-        data={data}
-        from={from}
-        to={to}
-        emptyColor="#f3f0ea"
-        colors={colors}
-        margin={{ top: 10, right: 10, bottom: 10, left: 10 }}
-        yearSpacing={40}
-        monthBorderColor="#f8f4ee"
-        dayBorderWidth={2}
-        dayBorderColor="#f8f4ee"
-        tooltip={({ day, value }) => (
-          <div className="bg-[rgba(255,255,255,0.9)] text-[var(--color-ink-800)] text-xs px-2.5 py-1.5 rounded-lg shadow-lg font-medium border border-white/70 backdrop-blur-xl">
-            {day}：{value} 次
-          </div>
-        )}
-        theme={{
-          text: { fontFamily: 'system-ui, sans-serif', fontSize: 11, fill: '#938b7f' },
-          tooltip: { container: { background: 'transparent', boxShadow: 'none', padding: 0 } },
-        }}
-        maxValue={max > 4 ? max : 4}
-      />
+    <div className="heatmap">
+      <div className="heatmap-scroll" ref={viewport} role="region" aria-label="年度打卡热力图，可横向滚动" tabIndex={0}>
+        <div className="heatmap-canvas">
+          <ResponsiveCalendar
+            data={data}
+            from={from}
+            to={to}
+            emptyColor="#eeefe9"
+            colors={colors}
+            margin={{ top: 10, right: 10, bottom: 10, left: 10 }}
+            yearSpacing={40}
+            monthBorderColor="#fff"
+            dayBorderWidth={2}
+            dayBorderColor="#fff"
+            tooltip={({ day, value }) => (
+              <div className="chart-tooltip">
+                {day}：{value} 次
+              </div>
+            )}
+            theme={{
+              text: { fontFamily: 'system-ui, sans-serif', fontSize: 11, fill: '#666b63' },
+              tooltip: { container: { background: 'transparent', boxShadow: 'none', padding: 0 } },
+            }}
+            maxValue={max > 4 ? max : 4}
+          />
+        </div>
+      </div>
+      <div className="heatmap-key">
+        <span>共打卡 {data.length} 天</span>
+        少{['#eeefe9', ...colors].map(tone => <i key={tone} style={{ background: tone }} />)}多
+      </div>
     </div>
   )
 }

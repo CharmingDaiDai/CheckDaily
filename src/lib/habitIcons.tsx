@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { Layers } from 'lucide-react'
+import { BedDouble, BookOpen, Coffee, Droplets, Footprints, Languages, Layers, Leaf, Music, NotebookPen, Sun, Timer, Utensils } from 'lucide-react'
 import type { IconType } from 'react-icons'
 import {
   GiHeartBeats,
@@ -135,10 +135,22 @@ export const HABIT_ICON_OPTIONS: HabitIconOption[] = [
   fromReactIcon('cardio', '有氧训练', GiHeartBeats, '#22c55e'),
   fromReactIcon('mobility', '拉伸放松', TbStretching2, '#84cc16'),
   fromReactIcon('training', '综合训练', TbBarbell, '#f59e0b'),
+  fromLucide('read', '阅读', BookOpen, '#6366f1'),
+  fromLucide('water', '喝水', Droplets, '#3b82f6'),
+  fromLucide('walk', '步行', Footprints, '#22c55e'),
+  fromLucide('journal', '写日记', NotebookPen, '#e87921'),
+  fromLucide('sleep', '睡眠', BedDouble, '#6366f1'),
+  fromLucide('sun', '早起', Sun, '#f59e0b'),
+  fromLucide('music', '音乐', Music, '#a855f7'),
+  fromLucide('language', '语言', Languages, '#14b8a6'),
+  fromLucide('mindful', '冥想', Leaf, '#22c55e'),
+  fromLucide('focus', '专注', Timer, '#ef4444'),
+  fromLucide('break', '休息', Coffee, '#b36636'),
+  fromLucide('food', '饮食', Utensils, '#ec4899'),
 ]
 
 export const COMBO_ICON_OPTIONS: HabitIconOption[] = [
-  fromLucide('combo', '运动组合', Layers, '#f97316'),
+  fromLucide('combo', '组合', Layers, '#f97316'),
   ...HABIT_ICON_OPTIONS,
 ]
 

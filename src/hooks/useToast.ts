@@ -27,7 +27,9 @@ export const useToastStore = create<ToastState>((set) => ({
   toasts: [],
   add: (toast) => {
     const id = String(++counter)
-    set((s) => ({ toasts: [...s.toasts, { ...toast, id }] }))
+    set((s) => ({
+      toasts: [...s.toasts.filter(t => toast.action || t.message !== toast.message).slice(-2), { ...toast, id }],
+    }))
   },
   dismiss: (id) => {
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))

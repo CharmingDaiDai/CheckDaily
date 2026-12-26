@@ -1,49 +1,65 @@
 import * as React from 'react'
+import { Eye, EyeOff, Mail, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Label } from './label'
 
 export type InputProps = React.InputHTMLAttributes<HTMLInputElement>
-
-export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          'flex h-11 w-full rounded-[calc(var(--radius-control)+0.08rem)] border border-[color:rgb(39_35_31/0.12)] glass-well px-4 py-2',
-          'text-sm font-medium text-[var(--color-ink-900)] placeholder:text-[var(--color-ink-500)]',
-          'transition-all duration-[var(--duration-fast)]',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--focus-ring-offset)] focus-visible:border-brand-400 focus:border-brand-300',
-          'focus-visible:shadow-[inset_0_1px_2px_rgb(61_52_41/0.08),inset_0_6px_14px_-10px_rgb(61_52_41/0.16),0_0_0_3px_rgba(216,111,47,0.13),0_10px_20px_-10px_rgb(61_52_41/0.2)]',
-          'disabled:cursor-not-allowed disabled:opacity-50 disabled:saturate-75',
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    )
-  }
+export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className, ...props }, ref) =>
+  <input ref={ref} className={cn('field', className)} {...props} />
 )
 Input.displayName = 'Input'
 
 export type TextareaProps = React.TextareaHTMLAttributes<HTMLTextAreaElement>
-
-export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ className, ...props }, ref) => {
-    return (
-      <textarea
-        className={cn(
-          'flex min-h-[96px] w-full rounded-[calc(var(--radius-control)+0.08rem)] border border-[color:rgb(39_35_31/0.12)] glass-well px-4 py-3',
-          'text-sm font-medium text-[var(--color-ink-900)] placeholder:text-[var(--color-ink-500)]',
-          'resize-none transition-all duration-[var(--duration-fast)]',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--focus-ring-offset)] focus-visible:border-brand-400 focus:border-brand-300',
-          'focus-visible:shadow-[inset_0_1px_2px_rgb(61_52_41/0.08),inset_0_6px_14px_-10px_rgb(61_52_41/0.16),0_0_0_3px_rgba(216,111,47,0.13),0_10px_20px_-10px_rgb(61_52_41/0.2)]',
-          'disabled:cursor-not-allowed disabled:opacity-50 disabled:saturate-75',
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    )
-  }
+export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ className, ...props }, ref) =>
+  <textarea ref={ref} className={cn('field', className)} {...props} />
 )
 Textarea.displayName = 'Textarea'
+
+export function SearchField({ value, onChange, placeholder, autoFocus }: {
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  autoFocus?: boolean
+}) {
+  const ref = React.useRef<HTMLInputElement>(null)
+  return (
+    <div className="field-wrap search-field">
+      <Search size={17} />
+      <Input ref={ref} autoFocus={autoFocus} placeholder={placeholder} aria-label={placeholder}
+        value={value} onChange={event => onChange(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Escape') onChange('') }} />
+      {value && <button type="button" aria-label="清除搜索" onClick={() => { onChange(''); ref.current?.focus() }}><X size={16} /></button>}
+    </div>
+  )
+}
+
+export function EmailField({ label = '邮箱地址', ...props }: InputProps & { label?: string }) {
+  const id = React.useId()
+  return (
+    <div className="form-group">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="field-wrap">
+        <Mail size={18} />
+        <Input id={id} type="email" autoComplete="email" autoCorrect="off" autoCapitalize="off"
+          placeholder="name@example.com" required {...props} />
+      </div>
+    </div>
+  )
+}
+
+export function PasswordField({ label, ...props }: InputProps & { label: string }) {
+  const [visible, setVisible] = React.useState(false)
+  const id = React.useId()
+  return (
+    <div className="form-group">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="field-wrap">
+        <Input id={id} type={visible ? 'text' : 'password'} required autoComplete="new-password" {...props} />
+        <button type="button" aria-label={`${visible ? '隐藏' : '显示'}${label}`} disabled={props.disabled}
+          onClick={() => setVisible(value => !value)}>
+          {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </div>
+    </div>
+  )
+}

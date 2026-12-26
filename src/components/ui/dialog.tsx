@@ -1,115 +1,50 @@
 import * as React from 'react'
-import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { motion, useReducedMotion } from 'motion/react'
+import * as Primitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { spring } from '@/lib/motion'
 
-const Dialog = DialogPrimitive.Root
-const DialogTrigger = DialogPrimitive.Trigger
-const DialogPortal = DialogPrimitive.Portal
-const DialogClose = DialogPrimitive.Close
+export const Dialog = Primitive.Root
+export const DialogTrigger = Primitive.Trigger
+export const DialogClose = Primitive.Close
+export const DialogTitle = Primitive.Title
+export const DialogDescription = Primitive.Description
 
-const DialogOverlay = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn(
-      'fixed inset-0 z-50 bg-[rgb(22_18_13/0.38)]',
-      'data-[state=open]:animate-in data-[state=closed]:animate-out',
-      'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-200',
-      'backdrop-blur-[12px]',
-      className
-    )}
-    {...props}
-  />
-))
-DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
-
-const DialogContent = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => {
-  const reduceMotion = useReducedMotion()
-
+export const DialogContent = React.forwardRef<
+  React.ComponentRef<typeof Primitive.Content>,
+  React.ComponentPropsWithoutRef<typeof Primitive.Content> & { busy?: boolean }
+>(({ className, children, busy, onCloseAutoFocus, onOpenAutoFocus, ...props }, ref) => {
+  const beforeOpen = React.useRef<HTMLElement | null>(null)
   return (
-    <DialogPortal>
-      <DialogOverlay />
-      <DialogPrimitive.Content
-        ref={ref}
-        aria-describedby={undefined}
-        asChild
-        {...props}
-      >
-        <motion.div
-          className={cn(
-            'surface-frame fixed left-[50%] top-[50%] z-50 w-[calc(100%-1.5rem)] max-w-md translate-x-[-50%] translate-y-[-50%] p-6 sm:w-full',
-            className
-          )}
-          initial={reduceMotion
-            ? { opacity: 0 }
-            : { opacity: 0, scale: 0.92, y: 8, filter: 'blur(3px)' }
-          }
-          animate={reduceMotion
-            ? { opacity: 1 }
-            : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
-          }
-          exit={reduceMotion
-            ? { opacity: 0 }
-            : { opacity: 0, scale: 0.96, y: -4, filter: 'blur(2px)' }
-          }
-          transition={reduceMotion ? { duration: 0.15 } : spring.emphasized}
+    <Primitive.Portal>
+      <Primitive.Overlay className="dialog-overlay">
+        <Primitive.Content
+          ref={ref}
+          aria-describedby={undefined}
+          aria-busy={busy}
+          className={cn('dialog-box', className)}
+          onOpenAutoFocus={event => {
+            beforeOpen.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+            onOpenAutoFocus?.(event)
+          }}
+          onCloseAutoFocus={event => {
+            onCloseAutoFocus?.(event)
+            const target = beforeOpen.current
+            if (!event.defaultPrevented && target?.isConnected && target !== document.body) {
+              event.preventDefault()
+              target.focus({ preventScroll: true })
+            }
+          }}
+          {...props}
         >
           {children}
-          <DialogClose className="absolute right-4 top-4 rounded-xl p-1.5 text-[var(--color-ink-500)] hover:text-[var(--color-ink-800)] hover:bg-white/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-            <X className="h-4 w-4" />
-            <span className="sr-only">关闭</span>
-          </DialogClose>
-        </motion.div>
-      </DialogPrimitive.Content>
-    </DialogPortal>
+          <DialogClose className="dialog-close" aria-label="关闭" disabled={busy}><X size={20} /></DialogClose>
+        </Primitive.Content>
+      </Primitive.Overlay>
+    </Primitive.Portal>
   )
 })
-DialogContent.displayName = DialogPrimitive.Content.displayName
+DialogContent.displayName = 'DialogContent'
 
-const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-col gap-1.5 mb-5', className)} {...props} />
-)
-
-const DialogTitle = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
-    ref={ref}
-    className={cn('headline-premium text-xl text-[var(--color-ink-950)]', className)}
-    {...props}
-  />
-))
-DialogTitle.displayName = DialogPrimitive.Title.displayName
-
-const DialogDescription = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description
-    ref={ref}
-    className={cn('text-sm text-[var(--color-ink-600)] leading-relaxed', className)}
-    {...props}
-  />
-))
-DialogDescription.displayName = DialogPrimitive.Description.displayName
-
-export {
-  Dialog,
-  DialogTrigger,
-  DialogPortal,
-  DialogOverlay,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
+export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('dialog-head', className)} {...props} />
 }

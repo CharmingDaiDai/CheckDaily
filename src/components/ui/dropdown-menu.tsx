@@ -16,19 +16,8 @@ const DropdownMenuContent = React.forwardRef<
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
-      className={cn(
-        'z-50 min-w-[140px] overflow-hidden rounded-2xl p-1.5',
-        'bg-[linear-gradient(160deg,rgb(255_255_255/0.94)_0%,rgb(250_247_241/0.86)_100%)]',
-        'backdrop-blur-2xl backdrop-saturate-150',
-        'shadow-[0_1px_1px_rgb(61_52_41/0.05),0_12px_26px_-8px_rgb(61_52_41/0.2),0_32px_60px_-24px_rgb(61_52_41/0.26),inset_0_1px_0_rgb(255_255_255/0.92)]',
-        'border border-white/80',
-        'data-[state=open]:animate-in data-[state=closed]:animate-out',
-        'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-        'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
-        'data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2',
-        'data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
-        className
-      )}
+      className={cn('menu-panel', className)}
+      collisionPadding={12}
       {...props}
     />
   </DropdownMenuPrimitive.Portal>
@@ -41,14 +30,7 @@ const DropdownMenuItem = React.forwardRef<
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
-    className={cn(
-      'relative flex cursor-pointer select-none items-center rounded-xl px-3 py-2',
-      'text-sm font-semibold text-[var(--color-ink-700)] outline-none transition-colors',
-      'focus:bg-white/72 focus:text-[var(--color-ink-900)]',
-      'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
-      inset && 'pl-8',
-      className
-    )}
+    className={cn('menu-item', inset && 'pl-8', className)}
     {...props}
   />
 ))

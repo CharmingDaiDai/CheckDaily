@@ -31,8 +31,8 @@ export default defineConfig({
         name: '打卡 · 习惯追踪',
         short_name: '打卡',
         description: '个人习惯打卡追踪应用',
-        theme_color: '#b95422',
-        background_color: '#f8f6f1',
+        theme_color: '#f7f8f5',
+        background_color: '#f7f8f5',
         display: 'standalone',
         orientation: 'portrait',
         icons: [

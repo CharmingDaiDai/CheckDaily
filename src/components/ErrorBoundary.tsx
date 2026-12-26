@@ -1,4 +1,6 @@
 import { Component } from 'react'
+import { CircleAlert } from 'lucide-react'
+import { Button } from './ui/button'
 import type { ReactNode, ErrorInfo } from 'react'
 
 interface Props {
@@ -26,34 +28,19 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center px-6 bg-[radial-gradient(circle_at_50%_10%,rgb(216_111_47/0.12),transparent_34%),linear-gradient(180deg,#fffdf9_0%,#f5f1ea_58%,#eee9df_100%)]">
-          <div className="surface-frame text-center max-w-sm w-full px-7 py-7">
-            <div className="w-14 h-14 rounded-[0.9rem] bg-brand-100/80 flex items-center justify-center mx-auto mb-4">
-              <span className="text-3xl">😵</span>
+        <main className="center-page">
+          <section className="panel callback-panel">
+            <CircleAlert size={28} />
+            <h1>页面加载出错</h1>
+            <p className="muted">请重试，或返回今日清单。</p>
+            <div className="toolbar">
+              <Button variant="outline" onClick={() => this.setState({ hasError: false })}>重试</Button>
+              <Button asChild><a href="/">返回首页</a></Button>
             </div>
-            <h1 className="headline-premium text-xl mb-2">页面出错了</h1>
-            <p className="text-sm text-[var(--color-ink-600)] mb-6">
-              很抱歉，应用遇到了意外错误。请尝试刷新页面或返回首页。
-            </p>
-            <div className="flex gap-3 justify-center">
-              <button
-                onClick={() => this.setState({ hasError: false })}
-                className="px-5 py-2.5 rounded-[var(--radius-control)] text-sm font-semibold border border-[var(--color-line-soft)] text-[var(--color-ink-700)] hover:bg-white/72 transition-colors"
-              >
-                重试
-              </button>
-              <a
-                href="/"
-                className="px-5 py-2.5 rounded-[var(--radius-control)] text-sm font-semibold bg-[linear-gradient(155deg,#e98c4c_0%,#d86f2f_48%,#a94b22_100%)] text-white hover:brightness-[1.02] transition-colors"
-              >
-                回到首页
-              </a>
-            </div>
-          </div>
-        </div>
+          </section>
+        </main>
       )
     }
-
     return this.props.children
   }
 }
