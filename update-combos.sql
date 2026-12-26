@@ -19,6 +19,11 @@ CREATE INDEX IF NOT EXISTS habit_combos_user_id_idx ON public.habit_combos (user
 -- ── ROW LEVEL SECURITY ───────────────────────
 ALTER TABLE public.habit_combos ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "habit_combos: users can read own" ON public.habit_combos;
+DROP POLICY IF EXISTS "habit_combos: users can insert own" ON public.habit_combos;
+DROP POLICY IF EXISTS "habit_combos: users can update own" ON public.habit_combos;
+DROP POLICY IF EXISTS "habit_combos: users can delete own" ON public.habit_combos;
+
 CREATE POLICY "habit_combos: users can read own"   ON public.habit_combos FOR SELECT USING (auth.uid() = user_id);
 CREATE POLICY "habit_combos: users can insert own" ON public.habit_combos FOR INSERT WITH CHECK (auth.uid() = user_id);
 CREATE POLICY "habit_combos: users can update own" ON public.habit_combos FOR UPDATE USING (auth.uid() = user_id);
