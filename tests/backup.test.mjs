@@ -129,3 +129,21 @@ test('backup omits stale group names, rejects invalid settings and summarizes se
   assert.match(importSummary(full, true), /习惯、.*组合、.*打卡记录、本机首页设置/)
   assert.match(importSummary(full, false), /打卡记录，已保留当前首页设置/)
 })
+
+test('plan backups remap habit IDs including archives and recover missing plans without replacing local edits', async () => {
+  const original = { target: 4, days: [1, 3, 7], reminder: '17:15' }
+  const source = parseExportPayload({ ...archive, plans: { h1: original, h2: original, missing: original } })
+  assert.deepEqual(Object.keys(source.plans), ['h1', 'h2'])
+  const first = await planImport('new', source, empty)
+  const [a, b] = first.habits
+  assert.deepEqual(first.plans, { [a.id]: original, [b.id]: original })
+  const current = parseExportPayload({ ...first, plans: { [a.id]: { ...original, target: 2 } } })
+  const retry = await planImport('new', source, current)
+  assert.deepEqual(retry.plans, { [b.id]: original })
+  assert.equal(importSummary(retry, false, 1), '已恢复 1 项打卡计划')
+  assert.equal(importSummary(retry, false, 0), '已保留 1 项本机计划')
+  assert.equal((await planImport('new', source, parseExportPayload(first))).plans, undefined)
+  assert.throws(() => parseExportPayload({ ...archive, plans: { h1: { ...original, days: [] } } }), /打卡计划/)
+  assert.throws(() => parseExportPayload({ ...archive, plans: [] }), /打卡计划/)
+  assert.equal(parseExportPayload(archive).plans, undefined)
+})

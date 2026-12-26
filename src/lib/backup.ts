@@ -1,4 +1,5 @@
 import { normalizeDashboard, type DashboardPreferences } from './dashboard.ts'
+import { normalizePlans, type HabitPlans } from './habitPlans.ts'
 import type { Habit, HabitCombo, CheckIn } from './database.types'
 
 export const BACKUP_VERSION = 2
@@ -12,6 +13,7 @@ export interface ExportPayload {
   exportedAt?: string
   habits: BackupHabit[]
   dashboard?: DashboardPreferences
+  plans?: HabitPlans
   combos: BackupCombo[]
   checkIns: BackupCheckIn[]
 }
@@ -20,6 +22,7 @@ export interface ImportPlan {
   userId: string
   habits: BackupHabit[]
   dashboard?: DashboardPreferences
+  plans?: HabitPlans
   combos: BackupCombo[]
   checkIns: BackupCheckIn[]
   sameNameCount: number
@@ -103,19 +106,27 @@ export function parseExportPayload(raw: unknown): ExportPayload {
     dashboard.order = dashboard.order.filter(id => habitIds.has(id))
     dashboard.groups = Object.fromEntries(Object.entries(dashboard.groups).filter(([id]) => habitIds.has(id)))
   }
-  return { version, exportedAt, habits, combos, checkIns, dashboard }
+  const plans = root.plans == null ? {} : normalizePlans(root.plans, true)
+  const valid = Object.entries(plans).filter(([id]) => habitIds.has(id))
+  return {
+    version, exportedAt, habits, combos, checkIns, dashboard,
+    ...(valid.length ? { plans: Object.fromEntries(valid) } : {}),
+  }
 }
 
-export function importSummary(plan: ImportPlan, dashboardRestored: boolean) {
+export function importSummary(plan: ImportPlan, dashboardRestored: boolean, restoredPlans = 0) {
   const parts: string[] = []
   if (plan.habits.length) parts.push(`${plan.habits.length} 项习惯`)
   if (plan.combos.length) parts.push(`${plan.combos.length} 个组合`)
   if (plan.checkIns.length) parts.push(`${plan.checkIns.length} 条打卡记录`)
-  if (dashboardRestored && !parts.length) return '已恢复本机首页设置'
+  if (restoredPlans) parts.push(`${restoredPlans} 项打卡计划`)
+  const retainedPlans = Object.keys(plan.plans ?? {}).length - restoredPlans
+  if (dashboardRestored && !parts.length && !retainedPlans) return '已恢复本机首页设置'
   if (dashboardRestored) parts.push('本机首页设置')
   const messages = []
   if (parts.length) messages.push('已恢复 ' + parts.join('、'))
   if (plan.dashboard && !dashboardRestored) messages.push('已保留当前首页设置')
+  if (retainedPlans > 0) messages.push(`已保留 ${retainedPlans} 项本机计划`)
   return messages.join('，') || '没有需要恢复的新数据'
 }
 
@@ -159,6 +170,14 @@ export async function planImport(userId: string, source: ExportPayload, current:
       groups: Object.fromEntries(Object.entries(groups)
         .filter(([key]) => habitMap.has(key)).map(([key, name]) => [habitMap.get(key)!, name])),
     }
+  }
+  if (source.plans) {
+    const missing = new Map<string, HabitPlans[string]>()
+    for (const [key, value] of Object.entries(source.plans)) {
+      const id = habitMap.get(key)
+      if (id && !current.plans?.[id]) missing.set(id, value)
+    }
+    if (missing.size) plan.plans = Object.fromEntries(missing)
   }
   const comboIds = new Set(current.combos.map(row => row.id))
   for (const combo of source.combos) {

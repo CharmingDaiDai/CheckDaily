@@ -87,12 +87,12 @@ test('dragging moves the visible range without moving archived slots or modifyin
 
 test('both dashboard sections keep group order and labels even when a search hides the first member', () => {
   const prefs = normalizeDashboard({ grouped: true, groups: { a: '早', b: '晚', c: '早' } })
-  const counts = new Map([['a', 3], ['d', 1]])
-  const lists = dashboardSections(habits, prefs, counts, '')
+  const completed = new Set(['a', 'd'])
+  const lists = dashboardSections(habits, prefs, completed, '')
   assert.deepEqual(lists.pending.map(group => group.name), ['早', '晚'])
   assert.deepEqual(lists.completed.map(group => group.name), ['早', '未分组'])
   assert.equal(lists.completedCount, 2)
-  const filtered = dashboardSections(habits, prefs, counts, ' 阅读 2 ')
+  const filtered = dashboardSections(habits, prefs, completed, ' 阅读 2 ')
   assert.deepEqual(filtered.completed.map(group => group.name), ['未分组'])
   assert.equal(filtered.completedCount, 1)
   assert.deepEqual(ids(filtered.pending[0].habits), ['c'])

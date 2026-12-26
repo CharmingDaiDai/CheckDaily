@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/authStore'
 import { toast } from '@/hooks/useToast'
 import { BACKUP_VERSION, importSummary, parseExportPayload, type ImportPlan, type ExportPayload } from '@/lib/backup'
-import { preferenceValue, restoreDashboard, savedDashboard } from '@/lib/preferences'
+import { preferenceValue, readPlans, restoreDashboard, restorePlans, savedDashboard } from '@/lib/preferences'
 import { checkInQueries, refreshUserQueries, type UserQuery } from '@/lib/refreshQueries'
 import { fetchAllPages } from '@/lib/pagination'
 
@@ -21,7 +21,8 @@ export async function readBackup(userId: string): Promise<ExportPayload> {
   ])
   if (userId !== useAuthStore.getState().user?.id) throw new Error('登录账户已变更，请重新操作')
   const dashboard = savedDashboard(preferenceValue(userId, 'dashboard'))
-  return parseExportPayload({ dashboard, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), habits, checkIns, combos })
+  const plans = readPlans(preferenceValue(userId, 'plans'))
+  return parseExportPayload({ dashboard, plans, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), habits, checkIns, combos })
 }
 
 async function insertBatches<T>(
@@ -49,7 +50,8 @@ export function useImportData() {
         await insertBatches(userId, checkIns, '打卡记录', rows => supabase.from('check_ins').insert(rows, { defaultToNull: false }))
         if (userId !== useAuthStore.getState().user?.id) throw new Error('登录账户已变更，请重新核对')
         const restored = plan.dashboard ? restoreDashboard(userId, plan.dashboard) : false
-        return importSummary(plan, restored)
+        const restoredPlans = plan.plans ? restorePlans(userId, plan.plans) : 0
+        return importSummary(plan, restored, restoredPlans)
       } finally {
         // A failed request can still follow successful batches.
         const keys: UserQuery[] = []

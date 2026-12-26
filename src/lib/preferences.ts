@@ -1,6 +1,7 @@
 import { normalizeDashboard, type DashboardPreferences } from './dashboard.ts'
+import { normalizePlans, validPlan, type HabitPlan, type HabitPlans } from './habitPlans.ts'
 
-export type Preference = 'dashboard'
+export type Preference = 'dashboard' | 'plans'
 const changeEvent = 'checkdaily:preferences'
 
 export function preferenceKey(userId: string, field: Preference) {
@@ -75,4 +76,35 @@ export function subscribePreferences(refresh: () => void) {
     window.removeEventListener('pageshow', refresh)
     window.removeEventListener(changeEvent, refresh)
   }
+}
+
+export function readPlans(raw: string | null) {
+  return normalizePlans(decodePreference(raw))
+}
+
+// Read immediately before writing so editing one habit keeps updates to other habits in another tab.
+export function saveHabitPlan(userId: string, id: string, plan: HabitPlan) {
+  if (!userId || !id || !validPlan(plan)) return false
+  try {
+    const plans = readPlans(localStorage.getItem(preferenceKey(userId, 'plans')))
+    return savePreference(userId, 'plans', { ...plans, [id]: plan })
+  } catch {
+    return false
+  }
+}
+
+export function restorePlans(userId: string, incoming: HabitPlans) {
+  if (!userId) throw new Error('请先登录')
+  let current: HabitPlans
+  try {
+    current = readPlans(localStorage.getItem(preferenceKey(userId, 'plans')))
+  } catch {
+    throw new Error('无法核对打卡计划，请检查浏览器存储权限。')
+  }
+  const merged = { ...incoming, ...current }
+  const added = Object.keys(merged).length - Object.keys(current).length
+  if (added && !savePreference(userId, 'plans', merged)) {
+    throw new Error('打卡计划未能保存，请检查浏览器存储权限和剩余空间。')
+  }
+  return added
 }

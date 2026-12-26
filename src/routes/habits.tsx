@@ -10,6 +10,8 @@ import { EmptyState, LoadError, LoadingRows } from '@/components/ui/Feedback'
 import { HabitForm } from '@/components/habits/HabitForm'
 import { ComboForm } from '@/components/habits/ComboForm'
 import { HabitMark } from '@/components/habits/HabitMark'
+import { useHabitPlans } from '@/hooks/useHabitPlans'
+import { planFor, planLabel } from '@/lib/habitPlans'
 import { useHabits, useArchiveHabit, useRestoreHabit } from '@/hooks/useHabits'
 import { useCombos, useDeleteCombo } from '@/hooks/useCombos'
 import { toast } from '@/hooks/useToast'
@@ -30,11 +32,13 @@ type Action = { kind: 'archive'; item: Habit } | { kind: 'delete'; item: HabitCo
 
 function HabitsPage() {
   const all = useHabits(true)
+  const { plans } = useHabitPlans()
   const combos = useCombos()
   const active = (all.data ?? []).filter(item => !item.archived)
   const archived = (all.data ?? []).filter(item => item.archived)
   const [tab, setTab] = useState('active')
   const [search, setSearch] = useState('')
+  const [savingHabit, setSavingHabit] = useState(false)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [action, setAction] = useState<Action | null>(null)
   const archive = useArchiveHabit()
@@ -74,7 +78,7 @@ function HabitsPage() {
   function handleCreated() {
     setEditor(null)
     setSearch('')
-    if (isArchive) setTab('active')
+    if (editor?.kind === 'habit') setTab('active')
   }
 
   const createButton = <Button onClick={openCreate}><Plus />{isCombo && active.length ? '新建组合' : '新建习惯'}</Button>
@@ -121,7 +125,7 @@ function HabitsPage() {
                   {combo ? (
                     <p>{members.length} 项可用{members.length > 0 && ' · ' + members.map(h => h.name).join('、')}
                       {members.length < item.habit_ids.length && ` · ${item.habit_ids.length - members.length} 项不可用`}</p>
-                  ) : <p>{new Date(item.created_at).toLocaleDateString('zh-CN')} 创建</p>}
+                  ) : <p>{planLabel(planFor(plans, item.id))} · {new Date(item.created_at).toLocaleDateString('zh-CN')} 创建</p>}
                 </div>
                 {!combo && <Link className="text-btn row-stats" to="/stats/$habitId" params={{ habitId: item.id }} aria-label={`查看${item.name}统计`}><ChartNoAxesColumn /><span>查看统计</span></Link>}
                 {isArchive && !combo ? (
@@ -147,12 +151,12 @@ function HabitsPage() {
           })}
         </TabsContent>
       </Tabs>
-      <ModalOverlay open={!!editor} onOpenChange={() => setEditor(null)}
+      <ModalOverlay busy={savingHabit} open={!!editor} onOpenChange={() => setEditor(null)}
         title={`${editor?.item ? '编辑' : '新建'}${editor?.kind === 'combo' ? '组合' : '习惯'}`}>
         {editor?.kind === 'combo' ? (
           <ComboForm existing={editor.item} habits={active} onClose={() => setEditor(null)} onSaved={handleCreated} />
         ) : editor && (
-          <HabitForm existing={editor.item} onClose={() => setEditor(null)} onSaved={handleCreated} />
+          <HabitForm onBusyChange={setSavingHabit} existing={editor.item} onClose={() => setEditor(null)} onSaved={handleCreated} />
         )}
       </ModalOverlay>
       <ConfirmDialog open={!!action} onOpenChange={() => setAction(null)}

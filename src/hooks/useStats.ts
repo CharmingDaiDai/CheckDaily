@@ -23,8 +23,8 @@ export function useStats(year: number, day: string, habitId?: string) {
     streaks,
     streakError: current && history.error,
     retryStreaks: () => void history.refetch(),
-    loading: habits.isLoading || annual.isLoading,
-    error: habits.error ?? annual.error,
+    loading: habits.isPending || annual.isPending,
+    error: habits.error || annual.error || (habits.isPaused && !habits.data) || (annual.isPaused && !annual.data),
     retry: () => { void habits.refetch(); void annual.refetch() },
   }
 }

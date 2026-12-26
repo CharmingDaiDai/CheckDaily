@@ -104,7 +104,7 @@ export function groupHabits<T extends SortableHabit>(habits: readonly T[], prefs
 
 // Group before splitting the list so a check-in never changes the order or labels of other groups.
 export function dashboardSections<T extends SortableHabit>(
-  habits: readonly T[], prefs: DashboardPreferences, counts: ReadonlyMap<string, number>, search: string,
+  habits: readonly T[], prefs: DashboardPreferences, completedIds: ReadonlySet<string>, search: string,
 ) {
   const term = search.trim().toLowerCase()
   const pending: { name: string; habits: T[] }[] = []
@@ -115,7 +115,7 @@ export function dashboardSections<T extends SortableHabit>(
     const done: T[] = []
     for (const habit of group.habits) {
       if (term && !habit.name.toLowerCase().includes(term)) continue
-      if (counts.has(habit.id)) done.push(habit)
+      if (completedIds.has(habit.id)) done.push(habit)
       else todo.push(habit)
     }
     if (todo.length) pending.push({ name: group.name, habits: todo })

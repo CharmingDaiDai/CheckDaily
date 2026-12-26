@@ -2,6 +2,9 @@ import { lazy, Suspense, useState } from 'react'
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { ArrowLeft, CalendarDays, Flame, Hash, Inbox, Target, Trash2, Trophy } from 'lucide-react'
 import { getCurrentAuth } from '@/hooks/useAuth'
+import { useHabitPlans } from '@/hooks/useHabitPlans'
+import { GoalWeek } from '@/components/charts/GoalWeek'
+import { DEFAULT_PLAN, planFor, samePlan } from '@/lib/habitPlans'
 import { useStats } from '@/hooks/useStats'
 import { useLocalDay } from '@/hooks/useLocalDay'
 import { useCheckIns, useDeleteCheckIn } from '@/hooks/useCheckIns'
@@ -21,6 +24,8 @@ const HabitHeatmap = lazy(() => import('@/components/charts/HabitHeatmap'))
 function HabitStatsPage() {
   const { habitId } = Route.useParams()
   const day = useLocalDay()
+  const { plans } = useHabitPlans()
+  const plan = planFor(plans, habitId)
   const currentYear = Number(day.slice(0, 4))
   const [selectedYear, setSelectedYear] = useState(Route.useSearch().year)
   const year = selectedYear ?? currentYear
@@ -78,6 +83,9 @@ function HabitStatsPage() {
               <StatCard label="打卡日均" value={days ? (total / days).toFixed(1) : 0} icon={Target} unit="次" />
               <StatCard label="全年总计" value={total} icon={Hash} unit="次" />
             </section>
+            {!historical && !habit.archived && !samePlan(plan, DEFAULT_PLAN) && (
+              <GoalWeek plan={plan} day={day} createdAt={habit.created_at} counts={trendCounts} onSelect={openDay} />
+            )}
             {stats.streakError && <LoadError message="连续天数暂时不可用" onRetry={stats.retryStreaks} />}
             <section className="panel chart-panel detail-chart">
               <h2>{year} 年打卡日历</h2>
@@ -98,8 +106,8 @@ function HabitStatsPage() {
             </section>
             <section className="panel chart-panel detail-chart">
               <h2>近 30 天趋势</h2>
-              {historical && recent.error ? <LoadError message="近 30 天趋势未能同步" onRetry={() => void recent.refetch()} />
-                : historical && recent.isLoading ? <LoadingRows count={2} />
+              {historical && (recent.error || (recent.isPaused && !recent.data)) ? <LoadError message="近 30 天趋势未能同步" onRetry={() => void recent.refetch()} />
+                : historical && recent.isPending ? <LoadingRows count={2} />
                   : <TrendLineChart data={lineData} color={habit.color} height={184} />}
             </section>
             <section className="panel history">

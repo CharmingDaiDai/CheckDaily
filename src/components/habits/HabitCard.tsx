@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Check, ChartNoAxesColumn, Flame, LoaderCircle, MoreHorizontal, Plus, RotateCcw } from 'lucide-react'
+import { Bell, Check, ChartNoAxesColumn, Flame, LoaderCircle, MoreHorizontal, Plus, RotateCcw } from 'lucide-react'
+import { planLabel, type HabitPlan } from '@/lib/habitPlans'
 import { cn, formatTime } from '@/lib/utils'
 import type { Habit, CheckIn } from '@/types'
 import { ModalOverlay } from '@/components/ui/modal-overlay'
@@ -14,6 +15,9 @@ import { HabitMark } from './HabitMark'
 interface HabitCardProps {
   habit: Habit
   todayCount: number
+  plan: HabitPlan
+  nextDay?: string
+  due: boolean
   streak?: number
   latest?: CheckIn
   onCheckInSuccess: (id: string, previousCount: number) => void
@@ -23,7 +27,7 @@ function preventRepeat(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
 }
 
-export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess }: HabitCardProps) {
+export function HabitCard({ habit, todayCount, plan, nextDay, due, streak, latest, onCheckInSuccess }: HabitCardProps) {
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
   const [action, setAction] = useState<'quick' | 'confirm' | 'undo' | null>(null)
@@ -34,7 +38,10 @@ export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess 
   const awaitingCount = useRef<number | null>(null)
   const checkIn = useCheckIn()
   const remove = useDeleteCheckIn()
-  const done = todayCount > 0
+  const resting = !!nextDay
+  const done = resting ? todayCount > 0 : todayCount >= plan.target
+  const progress = !resting && plan.target > 1
+  const actionLabel = done ? '再记' : todayCount ? '继续' : '打卡'
   const busy = Boolean(action || checkIn.isPending || remove.isPending)
   const noteId = `note-${habit.id}`
 
@@ -64,7 +71,9 @@ export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess 
         setRecordedId(result.id)
         awaitingCount.current = todayCount
         onCheckInSuccess(habit.id, todayCount)
-        toast.success(`${habit.name} · 今日第 ${todayCount + 1} 次打卡`, {
+        const message = progress && todayCount + 1 === plan.target ? '今日目标已达成'
+          : progress && !done ? `已打卡 ${todayCount + 1} / ${plan.target} 次` : `今日第 ${todayCount + 1} 次打卡`
+        toast.success(`${habit.name} · ${message}`, {
           duration: 5000,
           action: { label: '撤销', onClick: () => remove.mutateAsync(result.id) },
         })
@@ -80,29 +89,36 @@ export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess 
   }
 
   return (
-    <article className={cn('habit-row', done && 'habit-row-done')} aria-busy={busy}>
+    <article className={cn('habit-row', done && 'habit-row-done')} aria-busy={busy} data-due={due}>
       <HabitMark habit={habit} />
       <div className="habit-info">
         <h3 title={habit.name}>{habit.name}</h3>
         <div className="habit-meta">
+          {progress && !done && <span className="target-count">已打卡 {todayCount} / {plan.target} 次</span>}
+          {resting && <span>下次 · {nextDay}</span>}
           {done && (
             <span key={todayCount} className="done-label" data-fresh={latest?.id === recordedId}
               title={latest && `最近一次 · ${formatTime(latest.checked_at)}`}>
               <Check size={14} strokeWidth={2.6} />已打卡 {todayCount} 次
             </span>
           )}
-          {streak !== undefined && streak >= 2 ? (
+          {plan.reminder && !resting && !done && (
+            <span className="plan-time"><Bell size={13} />{plan.reminder}{due && ' 已到点'}</span>
+          )}
+          {!resting && streak !== undefined && streak >= 2 ? (
             <span><Flame size={14} fill="currentColor" />连续 {streak} 天</span>
-          ) : !done ? <span>今日待打卡</span> : null}
+          ) : !done && !progress && !resting && !plan.reminder ? <span>今日待打卡</span> : null}
         </div>
+        {progress && <progress className="target-track" aria-label={`${habit.name}今日目标`}
+          value={Math.min(todayCount, plan.target)} max={plan.target} />}
       </div>
       <button type="button" disabled={busy} className="habit-check-button"
-        aria-label={`${action === 'quick' ? '正在打卡' : done ? '再次打卡' : '打卡'}：${habit.name}`}
+        aria-label={`${action === 'quick' ? '正在打卡' : done ? '再次打卡' : todayCount ? '继续打卡' : '打卡'}：${habit.name}`}
         onClick={event => { focusTarget.current = event.currentTarget; void run('quick') }}
         onKeyDown={preventRepeat}>
         {action === 'quick' ? <LoaderCircle size={17} className="animate-spin" />
-          : done ? <Plus size={17} /> : <Check size={17} strokeWidth={2.5} />}
-        <span>{done ? '再记' : '打卡'}</span>
+          : todayCount ? <Plus size={17} /> : <Check size={17} strokeWidth={2.5} />}
+        <span>{actionLabel}</span>
       </button>
       <button type="button" className="icon-btn habit-more" aria-label={`更多选项：${habit.name}`}
         aria-haspopup="dialog" disabled={busy}
@@ -114,6 +130,7 @@ export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess 
           <div className="habit-summary">
             <HabitMark habit={habit} />
             <div>今日已打卡 {todayCount} 次
+              <p className="muted">{resting ? '今天休息 · 不计入今日目标' : planLabel(plan)}</p>
               {latest && <p className="muted">最近一次 · {formatTime(latest.checked_at)}</p>}
             </div>
             <Link to="/stats/$habitId" params={{ habitId: habit.id }} className="text-btn"><ChartNoAxesColumn />统计</Link>

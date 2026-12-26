@@ -60,3 +60,20 @@ test('a smaller quota leaves the pending choices intact for review', () => {
   assert.equal(plan.remaining, 1)
   assert.deepEqual(plan.ids, draft)
 })
+
+test('one backdate can top up a partial daily goal, but a retry never records it twice', () => {
+  const plans = { a: { target: 4, days: [5] }, b: { target: 2, days: [5] } }
+  const actual = [
+    record('a', local(2, 7), local(2, 7)),
+    record('b', local(2, 7), local(2, 7)), record('b', local(2, 9), local(2, 9)),
+    record('c', local(2, 7), local(2, 7)),
+  ]
+  const before = planBackdate(habits, actual, day, ['a', 'b', 'c'], plans)
+  assert.deepEqual(before.ids, ['a'])
+  assert.equal(before.counts.get('a'), 1)
+  assert.equal(before.remaining, 3)
+  const retry = planBackdate(habits, [...actual, record('a')], day, ['a'], plans)
+  assert.equal(retry.counts.get('a'), 2)
+  assert.equal(retry.remaining, 2)
+  assert.deepEqual(retry.ids, [])
+})

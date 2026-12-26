@@ -6,6 +6,7 @@
 @import "./styles/insights.css" layer(components);
 @import "./styles/account.css" layer(components);
 @import "./styles/preferences.css" layer(components);
+@import "./styles/plans.css" layer(components);
 @import "./styles/theme.css";
 @plugin "tailwindcss-animate";
 

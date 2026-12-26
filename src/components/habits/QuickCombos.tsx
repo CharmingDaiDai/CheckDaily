@@ -3,6 +3,7 @@ import { Check, Layers, Plus, Zap } from 'lucide-react'
 import { useCombos } from '@/hooks/useCombos'
 import { useCheckInCombo, useDeleteCheckIn } from '@/hooks/useCheckIns'
 import { toast } from '@/hooks/useToast'
+import type { HabitPlans } from '@/lib/habitPlans'
 import { planCombo } from '@/lib/checkInPlan'
 import { LoadError, LoadingRows } from '@/components/ui/Feedback'
 import { ModalOverlay } from '@/components/ui/modal-overlay'
@@ -11,7 +12,9 @@ import { ComboForm } from './ComboForm'
 import { HabitMark } from './HabitMark'
 import type { Habit } from '@/types'
 
-export function QuickCombos({ habits, counts }: { habits: Habit[]; counts: Map<string, number> }) {
+export function QuickCombos({ habits, scheduled, counts, plans }: {
+  habits: Habit[]; scheduled: Habit[]; counts: Map<string, number>; plans: HabitPlans
+}) {
   const combos = useCombos()
   const checkIn = useCheckInCombo()
   const remove = useDeleteCheckIn()
@@ -20,9 +23,11 @@ export function QuickCombos({ habits, counts }: { habits: Habit[]; counts: Map<s
   const lock = useRef(false)
   const lastCheckInAt = useRef(-Infinity)
   const focusTarget = useRef<HTMLButtonElement | null>(null)
-  const active = new Set(habits.filter(habit => !habit.archived).map(habit => habit.id))
+  const active = new Set(scheduled.map(habit => habit.id))
+  const resting = new Set(habits.filter(item => !active.has(item.id)).map(item => item.id))
   const items = (combos.data ?? []).map(combo => ({
-    ...combo, ...planCombo(combo.habit_ids, active, counts),
+    restCount: new Set(combo.habit_ids.filter(id => resting.has(id))).size,
+    ...combo, ...planCombo(combo.habit_ids, active, counts, plans),
   })).sort((a, b) => Number(a.done) - Number(b.done))
 
   useEffect(() => {
@@ -61,7 +66,7 @@ export function QuickCombos({ habits, counts }: { habits: Habit[]; counts: Map<s
       {combos.isLoading ? <LoadingRows count={1} /> : combos.error ? (
         <LoadError onRetry={() => void combos.refetch()} message="组合加载失败" />
       ) : items.length ? items.map(item => {
-        const { ids, completed, remaining, skipped, done } = item
+        const { ids, completed, remaining, skipped, done, restCount } = item
         const pending = pendingId === item.id
         const partial = completed > 0 && !done
         const label = done ? '全部再记一次' : partial ? `记剩余 ${remaining.length} 项` : '一键打卡'
@@ -74,8 +79,9 @@ export function QuickCombos({ habits, counts }: { habits: Habit[]; counts: Map<s
                 <span className={done ? 'done-label' : undefined}>
                   {done && <Check size={14} strokeWidth={2.6} />}已完成 {completed} / {ids.length} 项
                 </span>
-              ) : <span>暂无可用习惯</span>}
-              {skipped > 0 && <span>已跳过 {skipped} 项</span>}
+              ) : <span>今日无可打卡项</span>}
+              {restCount > 0 && <span>今日休息 {restCount} 项</span>}
+              {skipped > restCount && <span>不可用 {skipped - restCount} 项</span>}
             </div>
             {!!ids.length && (
               <div className="combo-actions" onKeyDown={event => {
