@@ -43,6 +43,14 @@
 .habit-meta span { display: inline-flex; align-items: center; gap: 4px; }
 .habit-meta .lucide-flame { color: #f0803d; }
 .done-label { color: var(--green); }
+@media (prefers-reduced-motion: no-preference) {
+  .done-label[data-fresh="true"] svg { animation: check-in-tick .36s ease-out; }
+}
+@keyframes check-in-tick {
+  from { opacity: 0; transform: scale(.6); }
+  55% { transform: scale(1.35); }
+  to { opacity: 1; transform: scale(1); }
+}
 .habit-check-button {
   display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; justify-content: center;
   min-height: 44px; color: var(--accent-ink); background: #fff2e9; font-weight: 640; font-size: 14px;
@@ -83,24 +91,42 @@
 .week-bars button[data-highlight="true"] { font-weight: 680; color: var(--accent-ink); }
 .week-bars button[data-highlight="true"] .bar-fill { background: var(--accent); }
 .week-bars button:hover:not(:disabled) { background: var(--accent-soft); }
-.combo-panel { padding-bottom: 13px; }
+.combo-panel { padding-bottom: 10px; container: combos / inline-size; }
 .combo-panel .panel-head { padding-bottom: 4px; }
-.combo-button {
-  width: calc(100% - 2 * var(--pad) + 16px); margin: 0 calc(var(--pad) - 8px);
-  display: flex; align-items: center; padding: 11px 8px; gap: 12px; text-align: left; border-radius: 12px;
+.combo-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 10px; margin-inline: var(--pad); padding-block: 11px;
 }
-.combo-description { display: grid; flex: 1; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
-.combo-description strong { font-size: 15px; font-weight: 640; }
-.combo-description span { color: var(--muted); font-size: 12px; }
-.combo-button .habit-mark { width: 40px; height: 40px; border-radius: 13px; }
-.combo-button > svg { color: var(--accent); }
+.combo-row + .combo-row { border-top: 1px solid var(--line); }
+.combo-row .habit-mark { width: 40px; height: 40px; border-radius: 13px; }
+.combo-description { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: 12px; }
+.combo-description h3 {
+  font-size: 15px; font-weight: 640; color: var(--ink); display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.combo-description .done-label { display: flex; align-items: center; gap: 3px; }
+.combo-actions { display: grid; gap: 1px; }
+.combo-button {
+  display: flex; align-items: center; gap: 5px; justify-content: center; min-height: 44px;
+  border-radius: 12px; padding-inline: 10px; font-size: 13px; color: var(--accent-ink);
+  background: var(--accent-soft); font-weight: 610;
+}
+.combo-button[data-done="true"] { background: var(--subtle); color: var(--color-ink-600); }
+.combo-button:active:not(:disabled) { transform: scale(.97); }
+.combo-actions .combo-repeat { color: var(--color-ink-600); }
+@container combos (width < 330px) {
+  .combo-row { grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .combo-actions { grid-column: 1 / -1; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+  .combo-button { padding-inline: 4px; }
+}
 .combo-create {
   display: flex; gap: 8px; justify-content: center; align-items: center; background: var(--paper); color: var(--muted);
   padding: 18px 6px; margin: 4px var(--pad) 10px; border-radius: 13px; font-size: 13px; width: calc(100% - 2 * var(--pad));
 }
 @media (hover: hover) {
-  .habit-check-button:hover { background: #ffe1cc; }
-  .habit-row-done .habit-check-button:hover, .combo-button:hover { background: var(--paper); }
+  .habit-check-button:hover, .combo-button:hover { background: var(--color-brand-100); }
+  .habit-row-done .habit-check-button:hover, .combo-button[data-done="true"]:hover { background: var(--paper); }
+  .combo-actions .combo-repeat:hover { color: var(--accent-ink); background: var(--paper); }
   .combo-create:hover { color: var(--accent-ink); background: var(--accent-soft); }
 }
 @container checklist (width < 460px) {

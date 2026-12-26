@@ -4,7 +4,7 @@ import { ArrowLeft, CalendarDays, Flame, Hash, Inbox, Target, Trash2, Trophy } f
 import { getCurrentAuth } from '@/hooks/useAuth'
 import { useStats } from '@/hooks/useStats'
 import { useLocalDay } from '@/hooks/useLocalDay'
-import { useDeleteCheckIn } from '@/hooks/useCheckIns'
+import { useCheckIns, useDeleteCheckIn } from '@/hooks/useCheckIns'
 import { TrendLineChart } from '@/components/charts/LineCharts'
 import { StatCard } from '@/components/charts/StatCard'
 import { YearPicker } from '@/components/charts/YearPicker'
@@ -12,6 +12,7 @@ import { EmptyState, LoadError, LoadingRows } from '@/components/ui/Feedback'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { HabitMark } from '@/components/habits/HabitMark'
+import { CheckInDayDetailDialog } from '@/components/habits/CheckInDayDetailDialog'
 import { formatDate, formatTime } from '@/lib/utils'
 import type { CheckIn } from '@/types'
 
@@ -24,16 +25,31 @@ function HabitStatsPage() {
   const [selectedYear, setSelectedYear] = useState(Route.useSearch().year)
   const year = selectedYear ?? currentYear
   const stats = useStats(year, day, habitId)
+  const historical = year !== currentYear
+  // Only historical calendars need a separate fetch for the live rolling chart.
+  const recent = useCheckIns({ habitId, startDate: stats.last30[0], endDate: day }, historical)
   const habit = stats.habits.find(item => item.id === habitId)
   const remove = useDeleteCheckIn()
   const [target, setTarget] = useState<CheckIn | null>(null)
   const [limit, setLimit] = useState(60)
+  const [detail, setDetail] = useState('')
+  const [selectedDate, setSelectedDate] = useState('')
+  const date = stats.yearDates.includes(selectedDate) ? selectedDate : stats.yearDates[0]
+  function openDay(date: string) {
+    setSelectedDate(date)
+    setDetail(date)
+  }
   const total = stats.yearRecords.length
   const days = stats.yearDates.length
+  const trendCounts = new Map<string, number>()
+  for (const item of historical ? recent.data ?? [] : stats.rolling) {
+    const date = formatDate(item.checked_at)
+    trendCounts.set(date, (trendCounts.get(date) ?? 0) + 1)
+  }
   const lineData = stats.last30.map((date, index) => ({
     label: index % 5 === 0 ? formatDate(date, 'MM-dd') : '',
     date,
-    count: stats.byDate.get(date)?.length ?? 0,
+    count: trendCounts.get(date) ?? 0,
   }))
   const history = new Map<string, CheckIn[]>()
   for (const item of stats.yearRecords.slice(0, limit)) {
@@ -56,24 +72,35 @@ function HabitStatsPage() {
         : !habit ? <EmptyState icon={Inbox} title="找不到这个习惯" /> : (
           <>
             <section className="panel metrics" aria-label="习惯概览">
-              {year === currentYear ? <StatCard label="当前连续" value={stats.streak} icon={Flame} unit="天" />
+              {year === currentYear ? <StatCard label="当前连续" value={stats.streaks ? stats.streaks.streakByHabit.get(habitId) ?? 0 : '—'} icon={Flame} unit="天" />
                 : <StatCard label="打卡天数" value={days} icon={CalendarDays} unit="天" />}
-              <StatCard label="最长连续" value={stats.longest} icon={Trophy} unit="天" />
+              <StatCard label="年内最长连续" value={stats.longest} icon={Trophy} unit="天" />
               <StatCard label="打卡日均" value={days ? (total / days).toFixed(1) : 0} icon={Target} unit="次" />
               <StatCard label="全年总计" value={total} icon={Hash} unit="次" />
             </section>
+            {stats.streakError && <LoadError message="连续天数暂时不可用" onRetry={stats.retryStreaks} />}
             <section className="panel chart-panel detail-chart">
               <h2>{year} 年打卡日历</h2>
-              {stats.heatmap.error ? <LoadError message="热力图未能同步" onRetry={() => void stats.heatmap.refetch()} />
-                : stats.heatmap.isLoading ? <LoadingRows count={2} /> : (
-                  <Suspense fallback={<LoadingRows count={2} />}>
-                    <HabitHeatmap data={stats.heatmapData} from={`${year}-01-01`} to={`${year}-12-31`} color={habit.color} />
-                  </Suspense>
-                )}
+              <Suspense fallback={<LoadingRows count={2} />}>
+                <HabitHeatmap data={stats.heatmapData} from={`${year}-01-01`} to={`${year}-12-31`}
+                  color={habit.color} onSelect={openDay} />
+              </Suspense>
+              {date && (
+                <div className="chart-actions">
+                  <select aria-label="选择打卡日期" className="date-select" value={date}
+                    onChange={event => setSelectedDate(event.target.value)}>
+                    {stats.yearDates.map(value => <option key={value} value={value}>{formatDate(value, 'M月d日')}</option>)}
+                  </select>
+                  <span>{stats.byDate.get(date)?.length ?? 0} 次打卡</span>
+                  <Button variant="outline" onClick={() => openDay(date)}>查看明细</Button>
+                </div>
+              )}
             </section>
             <section className="panel chart-panel detail-chart">
               <h2>近 30 天趋势</h2>
-              <TrendLineChart data={lineData} color={habit.color} height={184} />
+              {historical && recent.error ? <LoadError message="近 30 天趋势未能同步" onRetry={() => void recent.refetch()} />
+                : historical && recent.isLoading ? <LoadingRows count={2} />
+                  : <TrendLineChart data={lineData} color={habit.color} height={184} />}
             </section>
             <section className="panel history">
               <div className="panel-head"><h2>打卡历史<span className="count">{total} 条</span></h2><span className="muted">{year} 年</span></div>
@@ -97,6 +124,9 @@ function HabitStatsPage() {
             </section>
           </>
         )}
+      <CheckInDayDetailDialog open={!!detail} onOpenChange={() => setDetail('')}
+        dateLabel={detail ? formatDate(detail, 'M月d日') : ''}
+        checkIns={stats.byDate.get(detail) ?? []} habitsMap={habit ? { [habit.id]: habit } : {}} />
       <ConfirmDialog open={!!target} onOpenChange={() => setTarget(null)}
         title="删除这条打卡记录？"
         description={target ? `${formatDate(target.checked_at, 'M月d日')} ${formatTime(target.checked_at)} 的记录将被删除，无法恢复。` : undefined}

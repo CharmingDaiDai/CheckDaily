@@ -1,287 +1,182 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/authStore'
-import { formatDate, today } from '@/lib/utils'
+import { formatDate, today } from '@/lib/dates'
+import { fetchAllPages } from '@/lib/pagination'
+import { dateBounds, fetchStreakRows, mergeCheckIns, type CheckInRange, type StreakRow } from '@/lib/checkInData'
 import { toast } from '@/hooks/useToast'
 import type { CheckIn, CheckInInsert } from '@/types'
 
-function toUtcStartOfLocalDay(dateStr: string): string {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  return new Date(y, m - 1, d, 0, 0, 0, 0).toISOString()
-}
+const fields = 'id, habit_id, user_id, checked_at, note, created_at'
 
-function toUtcEndOfLocalDay(dateStr: string): string {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  return new Date(y, m - 1, d, 23, 59, 59, 999).toISOString()
-}
-
-async function assertOwnedHabitIds(userId: string, habitIds: string[]) {
-  const uniqueHabitIds = [...new Set(habitIds)]
-  if (uniqueHabitIds.length === 0) return
-
-  const { data, error } = await supabase
-    .from('habits')
-    .select('id')
-    .eq('user_id', userId)
-    .in('id', uniqueHabitIds)
-
-  if (error) throw error
-
-  const ownedIds = new Set((data ?? []).map((row) => row.id))
-  const missingIds = uniqueHabitIds.filter((id) => !ownedIds.has(id))
-
-  if (missingIds.length > 0) {
-    throw new Error('包含无权限的打卡项目')
-  }
-}
-
-export function useCheckIns(opts?: { habitId?: string; startDate?: string; endDate?: string }) {
-  const userId = useAuthStore((s) => s.user?.id)
-  const { habitId, startDate, endDate } = opts ?? {}
-
+export function useCheckIns({ habitId, startDate, endDate }: CheckInRange = {}, enabled = true) {
+  const userId = useAuthStore(s => s.user?.id)
   return useQuery({
     queryKey: ['checkIns', userId, habitId, startDate, endDate],
-    queryFn: async (): Promise<CheckIn[]> => {
+    queryFn: async ({ signal }): Promise<CheckIn[]> => {
       if (!userId) return []
-      let q = supabase
-        .from('check_ins')
-        .select('id, habit_id, user_id, checked_at, note, created_at')
-        .eq('user_id', userId)
-        .order('checked_at', { ascending: false })
-      if (habitId) q = q.eq('habit_id', habitId)
-      if (startDate) q = q.gte('checked_at', toUtcStartOfLocalDay(startDate))
-      if (endDate) q = q.lte('checked_at', toUtcEndOfLocalDay(endDate))
-      const { data, error } = await q
-      if (error) throw error
-      return (data ?? []) as CheckIn[]
-    },
-    enabled: !!userId,
-  })
-}
-
-export function useTodayCheckIns() {
-  const todayStr = today()
-  return useCheckIns({ startDate: todayStr, endDate: todayStr })
-}
-
-/**
- * Fetches check-ins page by page until every habit's current streak is fully
- * contained in what was fetched. Keeps long streaks correct without a fixed window.
- */
-export function useStreakCheckIns() {
-  const userId = useAuthStore((s) => s.user?.id)
-
-  return useQuery({
-    queryKey: ['streakCheckIns', userId],
-    queryFn: async (): Promise<Array<{ id: string; habit_id: string; checked_at: string }>> => {
-      if (!userId) return []
-      const pageSize = 1000
-      const rows: Array<{ id: string; habit_id: string; checked_at: string }> = []
-
-      for (let page = 0; page < 50; page += 1) {
-        const { data, error } = await supabase
-          .from('check_ins')
-          .select('id, habit_id, checked_at')
+      const { from, until } = dateBounds({ startDate, endDate })
+      return fetchAllPages<CheckIn>((first, last) => {
+        let q = supabase.from('check_ins').select(fields, { count: first === 0 ? 'exact' : undefined })
           .eq('user_id', userId)
-          .order('checked_at', { ascending: false })
-          .range(page * pageSize, page * pageSize + pageSize - 1)
-        if (error) throw error
-
-        const batch = data ?? []
-        rows.push(...batch)
-        if (batch.length < pageSize) break
-        if (!hasOpenStreak(rows)) break
-      }
-
-      return rows
+        if (habitId) q = q.eq('habit_id', habitId)
+        if (from) q = q.gte('checked_at', from)
+        if (until) q = q.lt('checked_at', until)
+        return q.order('checked_at', { ascending: false }).order('id', { ascending: false })
+          .range(first, last).abortSignal(signal)
+      })
     },
-    enabled: !!userId,
+    enabled: enabled && !!userId,
   })
 }
 
-function previousDay(dateStr: string) {
-  const d = new Date(Number(dateStr.slice(0, 4)), Number(dateStr.slice(5, 7)) - 1, Number(dateStr.slice(8, 10)))
-  d.setDate(d.getDate() - 1)
-  return formatDate(d)
+export function useStreakCheckIns(enabled = true) {
+  const userId = useAuthStore(s => s.user?.id)
+  const day = today()
+  return useQuery({
+    queryKey: ['streakCheckIns', userId, day],
+    queryFn: async ({ signal }) => {
+      if (!userId) return []
+      return fetchStreakRows(day, (from, to) => supabase.from('check_ins')
+        .select('id, habit_id, checked_at', { count: from === 0 ? 'exact' : undefined })
+        .eq('user_id', userId)
+        .order('checked_at', { ascending: false }).order('id', { ascending: false })
+        .range(from, to).abortSignal(signal))
+    },
+    enabled: enabled && !!userId,
+  })
 }
 
-/** True when some habit's current streak may still extend past the oldest fetched date. */
-function hasOpenStreak(rows: Array<{ habit_id: string; checked_at: string }>) {
-  const byHabit = new Map<string, Set<string>>()
-  for (const row of rows) {
-    const date = formatDate(row.checked_at)
-    const set = byHabit.get(row.habit_id)
-    if (set) set.add(date)
-    else byHabit.set(row.habit_id, new Set([date]))
+type Batch = { habitIds: string[]; checkedAt?: string; note?: string; backdate?: boolean }
+
+async function insertBatch(userId: string | undefined, { habitIds, checkedAt, note }: Batch) {
+  if (!userId) throw new Error('请先登录')
+  const ids = [...new Set(habitIds)]
+  if (!ids.length) return []
+  const timestamp = checkedAt ?? new Date().toISOString()
+  const { data: owned, error: readError } = await supabase.from('habits').select('id')
+    .eq('user_id', userId).eq('archived', false).in('id', ids)
+  if (readError) throw readError
+  if (owned?.length !== ids.length) throw new Error('有习惯已不可用，请刷新后重试')
+  const payload = ids.map(habit_id => ({
+    habit_id, user_id: userId, checked_at: timestamp, note: note ?? null,
+  }))
+  const { data, error } = await supabase.from('check_ins').insert(payload).select(fields)
+  if (error) throw error
+  if (data.length !== ids.length) throw new Error('请刷新后核对打卡记录')
+  return data
+}
+
+interface Changes {
+  writes?: CheckIn[]
+  removed?: string[]
+  noteOnly?: boolean
+  backdate?: boolean
+}
+
+function applyChanges(qc: QueryClient, userId: string | undefined, changes: Changes) {
+  if (!userId) return
+  const { writes = [], noteOnly, backdate } = changes
+  const removed = new Set(changes.removed)
+  const records = ['checkIns', userId]
+  const streaks = ['streakCheckIns', userId, today()]
+  // Stop any pre-write reads, then revalidate only those windows after patching.
+  const pending = (noteOnly ? [records] : [records, streaks]).flatMap(queryKey =>
+    qc.getQueryCache().findAll({ queryKey, fetchStatus: 'fetching' }))
+  for (const query of pending) void qc.cancelQueries({ queryKey: query.queryKey, exact: true })
+  for (const query of qc.getQueryCache().findAll({ queryKey: records })) {
+    const key = query.queryKey
+    if (query.state.isInvalidated) continue
+    const [, , habitId, startDate, endDate] = key as readonly (string | undefined)[]
+    const old = qc.getQueryData<CheckIn[]>(key)
+    if (!old) continue
+    const next = mergeCheckIns(old, writes, removed, { habitId, startDate, endDate })
+    if (next !== old) qc.setQueryData(key, next, { updatedAt: query.state.dataUpdatedAt })
   }
-
-  const todayStr = today()
-  const yesterday = previousDay(todayStr)
-
-  for (const dates of byHabit.values()) {
-    // computeStreak starts at today when it is checked, otherwise at yesterday.
-    const start = dates.has(todayStr) ? todayStr : yesterday
-    if (!dates.has(start)) continue
-
-    const boundary = [...dates].sort()[0]
-    let cursor = start
-    let oldest = start
-    while (dates.has(cursor)) {
-      oldest = cursor
-      cursor = previousDay(cursor)
+  if (!noteOnly) {
+    const rows = writes.map(({ id, habit_id, checked_at }) => ({ id, habit_id, checked_at }))
+    const state = qc.getQueryState(streaks)
+    if (state && !state.isInvalidated) {
+      qc.setQueryData<StreakRow[]>(streaks, old => old && mergeCheckIns(old, rows, removed), { updatedAt: state.dataUpdatedAt })
     }
-
-    // Chain runs off the edge of the fetched window — earlier days might continue it.
-    if (oldest === boundary) {
-      // A streak of just "today" is already complete: yesterday is missing, so
-      // nothing earlier can extend it.
-      if (!(start === todayStr && oldest === todayStr)) return true
-    }
+    // Filling a gap can connect a streak to an earlier, not yet fetched window.
+    if (backdate) void qc.invalidateQueries({ queryKey: streaks })
   }
+  for (const query of pending) {
+    if (backdate && query.queryKey[0] === 'streakCheckIns') continue
+    void qc.invalidateQueries({ queryKey: query.queryKey, exact: true })
+  }
+}
 
-  return false
+async function reconcile(qc: QueryClient, userId?: string) {
+  if (!userId) return
+  await Promise.all(['checkIns', 'streakCheckIns'].map(key =>
+    qc.invalidateQueries({ queryKey: [key, userId] })))
 }
 
 export function useCheckIn() {
-  const userId = useAuthStore((s) => s.user?.id)
+  const userId = useAuthStore(s => s.user?.id)
   const qc = useQueryClient()
-
   return useMutation({
-    mutationFn: async (payload: Omit<CheckInInsert, 'user_id'> & { note?: string }): Promise<CheckIn> => {
-      if (!userId) throw new Error('Not authenticated')
-      await assertOwnedHabitIds(userId, [payload.habit_id])
-      const { data, error } = await supabase
-        .from('check_ins')
-        .insert({
-          habit_id: payload.habit_id,
-          user_id: userId,
-          checked_at: payload.checked_at ?? new Date().toISOString(),
-          note: payload.note ?? null,
-        } as CheckInInsert & { user_id: string })
-        .select('id, habit_id, user_id, checked_at, note, created_at')
-        .single()
-      if (error) throw error
-      return data as CheckIn
+    mutationFn: async (payload: Omit<CheckInInsert, 'user_id'>): Promise<CheckIn> => {
+      const [row] = await insertBatch(userId, {
+        habitIds: [payload.habit_id], checkedAt: payload.checked_at, note: payload.note ?? undefined,
+      })
+      return row
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['checkIns'] })
-      void qc.invalidateQueries({ queryKey: ['streakCheckIns'] })
-      void qc.invalidateQueries({ queryKey: ['yearCounts'] })
+    onSuccess: row => applyChanges(qc, userId, { writes: [row], backdate: formatDate(row.checked_at) !== today() }),
+    onError: async () => {
+      toast.error('打卡未确认，请核对记录后重试')
+      await reconcile(qc, userId)
     },
-    onError: () => {
-      toast.error('打卡失败，请稍后重试')
+  })
+}
+
+export function useCheckInCombo() {
+  const userId = useAuthStore(s => s.user?.id)
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (params: Batch) => insertBatch(userId, params),
+    onSuccess: (writes, params) => applyChanges(qc, userId, { writes, backdate: params.backdate }),
+    onError: async (_, params) => {
+      toast.error(params.backdate ? '补卡未确认，请核对后重试' : '组合打卡未确认，请核对后重试')
+      await reconcile(qc, userId)
     },
   })
 }
 
 export function useUpdateCheckIn() {
+  const userId = useAuthStore(s => s.user?.id)
   const qc = useQueryClient()
-
   return useMutation({
     mutationFn: async ({ id, note }: { id: string; note: string | null }): Promise<CheckIn> => {
-      const { data, error } = await supabase
-        .from('check_ins')
-        .update({ note })
-        .eq('id', id)
-        .select('id, habit_id, user_id, checked_at, note, created_at')
-        .single()
+      if (!userId) throw new Error('请先登录')
+      const { data, error } = await supabase.from('check_ins').update({ note })
+        .eq('user_id', userId).eq('id', id).select(fields).single()
       if (error) throw error
-      return data as CheckIn
+      return data
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['checkIns'] })
-    },
-    onError: () => {
-      toast.error('备注保存失败，请稍后重试')
-    },
+    onSuccess: row => applyChanges(qc, userId, { writes: [row], noteOnly: true }),
+    onError: () => toast.error('备注保存失败，请稍后重试'),
   })
 }
 
 export function useDeleteCheckIn() {
+  const userId = useAuthStore(s => s.user?.id)
   const qc = useQueryClient()
-
   return useMutation({
     mutationFn: async (id: string | string[]) => {
-      let q = supabase.from('check_ins').delete()
-      if (Array.isArray(id)) {
-        if (id.length === 0) return
-        q = q.in('id', id)
-      } else {
-        q = q.eq('id', id)
+      if (!userId) throw new Error('请先登录')
+      const ids = Array.isArray(id) ? id : [id]
+      if (ids.length) {
+        const { error } = await supabase.from('check_ins').delete().eq('user_id', userId).in('id', ids)
+        if (error) throw error
       }
-      const { error } = await q
-      if (error) throw error
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['checkIns'] })
-      void qc.invalidateQueries({ queryKey: ['streakCheckIns'] })
-      void qc.invalidateQueries({ queryKey: ['yearCounts'] })
+    onSuccess: (_, id) => applyChanges(qc, userId, { removed: Array.isArray(id) ? id : [id] }),
+    onError: async () => {
+      toast.error('删除未确认，请核对记录后重试')
+      await reconcile(qc, userId)
     },
-    onError: () => {
-      toast.error('撤销失败，请稍后重试')
-    },
-  })
-}
-
-/** Returns { [date: string]: number } map for a year range */
-export function useYearlyCheckInCounts(habitId?: string, year?: number) {
-  const userId = useAuthStore((s) => s.user?.id)
-  const resolvedYear = year ?? new Date().getFullYear()
-
-  return useQuery({
-    queryKey: ['yearCounts', userId, habitId, resolvedYear],
-    queryFn: async () => {
-      if (!userId) return {} as Record<string, number>
-      let q = supabase
-        .from('check_ins')
-        .select('checked_at')
-        .eq('user_id', userId)
-        .gte('checked_at', toUtcStartOfLocalDay(`${resolvedYear}-01-01`))
-        .lte('checked_at', toUtcEndOfLocalDay(`${resolvedYear}-12-31`))
-      if (habitId) q = q.eq('habit_id', habitId)
-      const { data, error } = await q
-      if (error) throw error
-      const counts: Record<string, number> = {}
-      for (const row of (data ?? []) as Array<{ checked_at: string }>) {
-        const d = formatDate(row.checked_at)
-        counts[d] = (counts[d] ?? 0) + 1
-      }
-      return counts
-    },
-    enabled: !!userId,
-  })
-}
-
-export function useCheckInCombo() {
-  const qc = useQueryClient()
-  const userId = useAuthStore((s) => s.user?.id)
-
-  return useMutation({
-    mutationFn: async (params: { habitIds: string[], checkedAt?: string }): Promise<CheckIn[]> => {
-      if (!userId) throw new Error('Not logged in')
-      if (!params.habitIds.length) return []
-      await assertOwnedHabitIds(userId, params.habitIds)
-
-      const payloads = params.habitIds.map(hId => ({
-        habit_id: hId,
-        user_id: userId,
-        checked_at: params.checkedAt || new Date().toISOString()
-      }))
-
-      const { data, error } = await supabase
-        .from('check_ins')
-        .insert(payloads)
-        .select()
-
-      if (error) throw new Error(error.message)
-      return data as CheckIn[]
-    },
-    onSuccess: () => {
-      // Invalidate all variations of checkIns
-      void qc.invalidateQueries({ queryKey: ['checkIns'] })
-      void qc.invalidateQueries({ queryKey: ['streakCheckIns'] })
-      void qc.invalidateQueries({ queryKey: ['yearCounts'] })
-    },
-    onError: (err) => toast.error(`组合打卡失败: ${err.message}`),
   })
 }

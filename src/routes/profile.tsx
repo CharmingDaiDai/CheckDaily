@@ -9,10 +9,10 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAuthStore } from '@/store/authStore'
 import { getCurrentAuth, signOut, updateEmail, updatePassword } from '@/hooks/useAuth'
 import { authErrorMessage } from '@/lib/auth'
-import { supabase } from '@/lib/supabase'
 import { toast } from '@/hooks/useToast'
 import { Spinner } from '@/components/ui/spinner'
-import { parseExportPayload, useImportData, type ExportPayload } from '@/hooks/useImportData'
+import { readBackup, useImportData } from '@/hooks/useImportData'
+import { parseExportPayload, planImport, type ExportPayload, type ImportPlan } from '@/lib/backup'
 import { today } from '@/lib/utils'
 
 type AccountAction = 'email' | 'password'
@@ -87,6 +87,79 @@ function AccountDialog({ action, onClose }: { action: AccountAction; onClose: ()
   )
 }
 
+type Preview = { source: ExportPayload; plan: ImportPlan }
+
+function BackupDialog({ preview, onClose, onRefresh }: {
+  preview: Preview; onClose: () => void; onRefresh: (preview: Preview) => void
+}) {
+  const { source, plan } = preview
+  const importer = useImportData()
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState('')
+  const busy = refreshing || importer.isPending
+  const changes = plan.habits.length + plan.combos.length + plan.checkIns.length
+  const groups = [
+    ['习惯', source.habits.length, plan.habits.length],
+    ['快捷组合', source.combos.length, plan.combos.length],
+    ['打卡记录', source.checkIns.length, plan.checkIns.length],
+  ] as const
+
+  async function confirm() {
+    if (busy) return
+    if (error) {
+      setRefreshing(true)
+      try {
+        const current = await readBackup(plan.userId)
+        onRefresh({ source, plan: await planImport(plan.userId, source, current) })
+        setError('')
+      } catch {
+        setError('未能核对最新数据，请检查网络。')
+      } finally {
+        setRefreshing(false)
+      }
+      return
+    }
+    try {
+      await importer.mutateAsync(plan)
+      onClose()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '导入中断，请检查网络。')
+    }
+  }
+
+  return (
+    <ModalOverlay open title="恢复预览" onOpenChange={onClose} busy={busy}>
+      <div className="form-stack">
+        <p className="muted">
+          {source.exportedAt ? new Date(source.exportedAt).toLocaleString('zh-CN') + ' · ' : ''}
+          {source.version === 1 ? '旧版备份' : `备份格式 v${source.version}`}
+        </p>
+        <div className="form-group">
+          {groups.map(([label, total, added]) => (
+            <div className="quota" key={label}>
+              <strong>{label}</strong><span>新增 {added} · 已有 {total - added}</span>
+            </div>
+          ))}
+        </div>
+        {error ? (
+          <p className="form-error" role="alert">{error} 已写入的数据会保留。请重新核对，再导入剩余数据。</p>
+        ) : changes ? (
+          <p className="muted">
+            只添加缺少的数据，保留当前记录和修改。
+            {plan.sameNameCount > 0 && `其中 ${plan.sameNameCount} 项习惯与其他习惯同名，将分别保存。`}
+            {plan.unavailableMembers > 0 && `备份中有 ${plan.unavailableMembers} 个组合成员缺少对应习惯，将跳过这些成员。`}
+          </p>
+        ) : <p role="status">没有需要恢复的新数据。</p>}
+        <div className="form-actions">
+          <Button variant="outline" onClick={onClose} disabled={busy}>{changes ? '取消' : '关闭'}</Button>
+          {changes > 0 && <Button onClick={() => void confirm()} isLoading={busy}
+            loadingText={refreshing ? '核对中…' : '恢复中…'}>{error ? '重新核对' : '确认恢复'}</Button>}
+        </div>
+      </div>
+    </ModalOverlay>
+  )
+}
+
 function ProfilePage() {
   const email = useAuthStore(state => state.user?.email)
   const userId = useAuthStore(state => state.user?.id)
@@ -95,18 +168,21 @@ function ProfilePage() {
   const [signOutOpen, setSignOutOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [parsing, setParsing] = useState(false)
-  const [pendingImport, setPendingImport] = useState<ExportPayload | null>(null)
+  const [pendingImport, setPendingImport] = useState<Preview | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const importer = useImportData()
-  const busy = exporting || parsing || importer.isPending
+  const busy = exporting || parsing || (!!pendingImport && pendingImport.plan.userId === userId)
 
   async function readFile(file: File) {
+    if (!userId || busy) return
     setParsing(true)
     try {
-      const payload = parseExportPayload(JSON.parse(await file.text()))
-      setPendingImport(payload)
+      const source = parseExportPayload(JSON.parse(await file.text()))
+      const current = await readBackup(userId)
+      const plan = await planImport(userId, source, current)
+      setPendingImport({ source, plan })
     } catch (reason) {
-      toast.error(reason instanceof SyntaxError ? '文件不是有效的 JSON' : reason instanceof Error ? reason.message : '无法读取文件')
+      toast.error(reason instanceof SyntaxError ? '文件不是有效的 JSON'
+        : reason instanceof Error ? reason.message : '未能核对备份，请检查网络后重试')
     } finally {
       if (fileInput.current) fileInput.current.value = ''
       setParsing(false)
@@ -117,21 +193,14 @@ function ProfilePage() {
     if (!userId || busy) return
     setExporting(true)
     try {
-      const [habits, checkIns] = await Promise.all([
-        supabase.from('habits').select('*').eq('user_id', userId).order('created_at'),
-        supabase.from('check_ins').select('*').eq('user_id', userId).order('checked_at'),
-      ])
-      if (habits.error) throw habits.error
-      if (checkIns.error) throw checkIns.error
-
-      const content = { exportedAt: new Date().toISOString(), habits: habits.data, checkIns: checkIns.data }
+      const content = await readBackup(userId)
       const blob = new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' })
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
       link.download = `打卡数据-${today()}.json`
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-      toast.success(`已导出 ${habits.data.length} 项习惯、${checkIns.data.length} 条记录`)
+      toast.success(`已导出 ${content.habits.length} 项习惯、${content.combos.length} 个组合和 ${content.checkIns.length} 条记录`)
     } catch {
       toast.error('导出失败，请稍后重试')
     } finally {
@@ -154,10 +223,10 @@ function ProfilePage() {
         </section>
         <section className="panel">
           <h2>数据管理</h2>
-          <SettingRow icon={Download} title={exporting ? '正在导出…' : '导出数据'} hint="下载习惯与打卡记录的 JSON 文件"
+          <SettingRow icon={Download} title={exporting ? '正在导出…' : '导出数据'} hint="备份习惯、快捷组合与打卡记录"
             onClick={handleExport} disabled={busy} busy={exporting} />
-          <SettingRow icon={Upload} title={parsing ? '正在读取…' : importer.isPending ? '正在导入…' : '导入数据'} hint="从 JSON 文件恢复，导入前可预览"
-            onClick={() => fileInput.current?.click()} disabled={busy} busy={parsing || importer.isPending} />
+          <SettingRow icon={Upload} title={parsing ? '正在核对…' : '导入数据'} hint="从 JSON 文件恢复，先预览并跳过已有记录"
+            onClick={() => fileInput.current?.click()} disabled={busy} busy={parsing} />
           <input ref={fileInput} type="file" accept="application/json,.json" hidden
             onChange={event => {
               const file = event.target.files?.[0]
@@ -178,10 +247,9 @@ function ProfilePage() {
       <ConfirmDialog open={signOutOpen} onOpenChange={setSignOutOpen} title="退出登录？"
         description="退出后需要重新登录才能查看打卡记录。" confirmText="退出" variant="danger"
         onConfirm={async () => { await signOut(); void navigate({ to: '/login', replace: true }) }} />
-      <ConfirmDialog open={!!pendingImport} onOpenChange={() => setPendingImport(null)}
-        title="确认导入数据？" confirmText="确认导入"
-        description={pendingImport ? `文件包含 ${pendingImport.habits.length} 项习惯、${pendingImport.checkIns.length} 条打卡记录。同名习惯会合并，打卡记录会追加。重复导入会产生重复记录。` : undefined}
-        onConfirm={async () => { if (pendingImport) await importer.mutateAsync(pendingImport) }} />
+      {pendingImport && pendingImport.plan.userId === userId && (
+        <BackupDialog preview={pendingImport} onClose={() => setPendingImport(null)} onRefresh={setPendingImport} />
+      )}
     </div>
   )
 }

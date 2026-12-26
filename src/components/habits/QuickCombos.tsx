@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
-import { Layers, Plus, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, Layers, Plus, Zap } from 'lucide-react'
 import { useCombos } from '@/hooks/useCombos'
 import { useCheckInCombo, useDeleteCheckIn } from '@/hooks/useCheckIns'
 import { toast } from '@/hooks/useToast'
+import { planCombo } from '@/lib/checkInPlan'
 import { LoadError, LoadingRows } from '@/components/ui/Feedback'
 import { ModalOverlay } from '@/components/ui/modal-overlay'
 import { Spinner } from '@/components/ui/spinner'
@@ -17,19 +18,28 @@ export function QuickCombos({ habits, counts }: { habits: Habit[]; counts: Map<s
   const [open, setOpen] = useState(false)
   const [pendingId, setPendingId] = useState('')
   const lock = useRef(false)
-  const active = new Map(habits.map(habit => [habit.id, habit]))
-  const items = (combos.data ?? []).map(combo => {
-    const ids = combo.habit_ids.filter(id => active.has(id))
-    const done = ids.length > 0 && ids.every(id => counts.has(id))
-    return { ...combo, ids, done }
-  }).sort((a, b) => Number(a.done) - Number(b.done))
+  const lastCheckInAt = useRef(-Infinity)
+  const focusTarget = useRef<HTMLButtonElement | null>(null)
+  const active = new Set(habits.filter(habit => !habit.archived).map(habit => habit.id))
+  const items = (combos.data ?? []).map(combo => ({
+    ...combo, ...planCombo(combo.habit_ids, active, counts),
+  })).sort((a, b) => Number(a.done) - Number(b.done))
 
-  async function submit(combo: typeof items[number]) {
-    if (lock.current || !combo.ids.length) return
+  useEffect(() => {
+    if (pendingId || !focusTarget.current) return
+    if (document.activeElement === document.body) focusTarget.current.focus({ preventScroll: true })
+    focusTarget.current = null
+  }, [pendingId])
+
+  async function submit(combo: typeof items[number], habitIds: string[], trigger: HTMLButtonElement) {
+    // A completed combo can move down the list and leave another button under the pointer.
+    if (lock.current || !habitIds.length || Date.now() - lastCheckInAt.current < 350) return
     lock.current = true
+    focusTarget.current = trigger.parentElement?.querySelector<HTMLButtonElement>('.combo-button') ?? trigger
     setPendingId(combo.id)
     try {
-      const records = await checkIn.mutateAsync({ habitIds: combo.ids })
+      const records = await checkIn.mutateAsync({ habitIds })
+      lastCheckInAt.current = Date.now()
       toast.success(`${combo.name} · 已打卡 ${records.length} 项`, {
         duration: 5200,
         action: { label: '撤销', onClick: () => remove.mutateAsync(records.map(item => item.id)) },
@@ -50,19 +60,42 @@ export function QuickCombos({ habits, counts }: { habits: Habit[]; counts: Map<s
       </div>
       {combos.isLoading ? <LoadingRows count={1} /> : combos.error ? (
         <LoadError onRetry={() => void combos.refetch()} message="组合加载失败" />
-      ) : items.length ? items.map(item => (
-        <button key={item.id} type="button" className="combo-button"
-          disabled={!!pendingId || !item.ids.length} onClick={() => void submit(item)}
-          aria-label={`${item.done ? '再次' : ''}打卡组合：${item.name}，${item.ids.length} 项`}>
-          <HabitMark habit={item} />
-          <span className="combo-description">
-            <strong>{item.name}</strong>
-            <span>{item.ids.length ? `${item.ids.length} 项${item.done ? ' · 已完成，可再记' : ' · 一键打卡'}` : '暂无可用习惯'}
-              {item.ids.length < item.habit_ids.length && item.ids.length > 0 && '，已跳过归档项'}</span>
-          </span>
-          {item.id === pendingId ? <Spinner variant="brand" /> : <Zap size={17} />}
-        </button>
-      )) : (
+      ) : items.length ? items.map(item => {
+        const { ids, completed, remaining, skipped, done } = item
+        const pending = pendingId === item.id
+        const partial = completed > 0 && !done
+        const label = done ? '全部再记一次' : partial ? `记剩余 ${remaining.length} 项` : '一键打卡'
+        return (
+          <article className="combo-row" key={item.id} aria-busy={pending}>
+            <HabitMark habit={item} />
+            <div className="combo-description">
+              <h3 title={item.name}>{item.name}</h3>
+              {ids.length ? (
+                <span className={done ? 'done-label' : undefined}>
+                  {done && <Check size={14} strokeWidth={2.6} />}已完成 {completed} / {ids.length} 项
+                </span>
+              ) : <span>暂无可用习惯</span>}
+              {skipped > 0 && <span>已跳过 {skipped} 项</span>}
+            </div>
+            {!!ids.length && (
+              <div className="combo-actions" onKeyDown={event => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+              }}>
+                <button type="button" className="combo-button" data-done={done} disabled={!!pendingId}
+                  aria-label={`${item.name}，${pending ? '打卡中' : label}`}
+                  onClick={event => void submit(item, done ? ids : remaining, event.currentTarget)}>
+                  {pending ? <><Spinner variant="brand" />打卡中</> : <>{!done && <Zap size={14} />}{label}</>}
+                </button>
+                {partial && (
+                  <button type="button" className="text-btn combo-repeat" disabled={!!pendingId}
+                    aria-label={`${item.name}，全部再记一次，共 ${ids.length} 项`}
+                    onClick={event => void submit(item, ids, event.currentTarget)}>全部再记一次</button>
+                )}
+              </div>
+            )}
+          </article>
+        )
+      }) : (
         <button className="combo-create" onClick={() => setOpen(true)}>
           <Layers size={20} />组合常做的习惯，一键打卡
         </button>

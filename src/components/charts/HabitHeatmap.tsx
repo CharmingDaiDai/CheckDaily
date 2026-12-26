@@ -7,9 +7,10 @@ interface HabitHeatmapProps {
   from: string
   to: string
   color?: string
+  onSelect: (date: string) => void
 }
 
-export function HabitHeatmap({ data, from, to, color = '#f97316' }: HabitHeatmapProps) {
+export function HabitHeatmap({ data, from, to, color = '#f97316', onSelect }: HabitHeatmapProps) {
   const max = Math.max(...data.map((d) => d.value), 1)
   const colors = generateColorScale(color)
   const viewport = useRef<HTMLDivElement>(null)
@@ -24,7 +25,7 @@ export function HabitHeatmap({ data, from, to, color = '#f97316' }: HabitHeatmap
 
   return (
     <div className="heatmap">
-      <div className="heatmap-scroll" ref={viewport} role="region" aria-label="年度打卡热力图，可横向滚动" tabIndex={0}>
+      <div className="heatmap-scroll" ref={viewport} role="region" aria-label="年度打卡热力图，可横向滚动，选择有记录的日期查看明细" tabIndex={0}>
         <div className="heatmap-canvas">
           <ResponsiveCalendar
             data={data}
@@ -37,9 +38,11 @@ export function HabitHeatmap({ data, from, to, color = '#f97316' }: HabitHeatmap
             monthBorderColor="#fff"
             dayBorderWidth={2}
             dayBorderColor="#fff"
+            onClick={({ day, value }) => { if (value) onSelect(day) }}
             tooltip={({ day, value }) => (
               <div className="chart-tooltip">
-                {day}：{value} 次
+                {day} · {value ?? 0} 次
+                {!!value && <span>点击查看明细</span>}
               </div>
             )}
             theme={{

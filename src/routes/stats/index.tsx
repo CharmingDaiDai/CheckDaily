@@ -14,7 +14,7 @@ import { WeekBars } from '@/components/charts/WeekBars'
 import { StackedBarChart } from '@/components/charts/BarCharts'
 import { StatCard } from '@/components/charts/StatCard'
 import { YearPicker } from '@/components/charts/YearPicker'
-import { computeStreak, formatDate, formatTime, getWeekRange, getDateRangeDays } from '@/lib/utils'
+import { formatDate, formatTime, getWeekRange, getDateRangeDays } from '@/lib/utils'
 
 const HabitHeatmap = lazy(() => import('@/components/charts/HabitHeatmap'))
 const tabs = { day: '今日', week: '本周', month: '近30天', year: '全年' }
@@ -39,7 +39,7 @@ function StatsPage() {
   const [search, setSearch] = useState('')
   const [selectedDate, setSelectedDate] = useState('')
   const [detail, setDetail] = useState('')
-  const week = getWeekRange()
+  const week = getWeekRange(new Date(day + 'T12:00:00'))
   const weekDays = getDateRangeDays(week.start, week.end)
   const options = tab === 'week' ? weekDays.filter(date => date <= day).reverse()
     : tab === 'month' ? [...stats.last30].reverse() : stats.yearDates
@@ -47,7 +47,7 @@ function StatsPage() {
   const habitsMap = Object.fromEntries(stats.habits.map(habit => [habit.id, habit]))
   const visibleHabits = stats.habits.filter(habit => (!habit.archived || stats.byHabit.has(habit.id)))
   const filtered = visibleHabits.filter(habit => habit.name.toLowerCase().includes(search.trim().toLowerCase()))
-  const daily = [...(stats.byDate.get(day) ?? [])].sort((a, b) => a.checked_at.localeCompare(b.checked_at))
+  const daily = [...(stats.byDate.get(day) ?? [])].reverse()
   const monthData = tab !== 'month' ? [] : stats.last30.map((date, index) => {
     const data: Record<string, number> = {}
     for (const record of stats.byDate.get(date) ?? []) data[record.habit_id] = (data[record.habit_id] ?? 0) + 1
@@ -71,12 +71,13 @@ function StatsPage() {
         <>
           <section className="panel metrics" aria-label="打卡概览">
             {historical ? <StatCard label="打卡天数" value={stats.yearDates.length} icon={CalendarDays} unit="天" />
-              : <StatCard label="当前连续" value={stats.streak} icon={Flame} unit="天" />}
-            <StatCard label="最长连续" value={stats.longest} icon={Trophy} unit="天" />
+              : <StatCard label="当前连续" value={stats.streaks?.streak ?? '—'} icon={Flame} unit="天" />}
+            <StatCard label="年内最长连续" value={stats.longest} icon={Trophy} unit="天" />
             {historical ? <StatCard label="打卡习惯" value={stats.byHabit.size} icon={Target} unit="项" />
               : <StatCard label="本月打卡" value={stats.monthTotal} icon={Target} unit="次" />}
             <StatCard label="全年总计" value={stats.yearRecords.length} icon={ChartColumn} unit="次" />
           </section>
+          {stats.streakError && <LoadError message="连续天数暂时不可用" onRetry={stats.retryStreaks} />}
 
           <Tabs value={tab} onValueChange={value => {
             setTab(value)
@@ -120,12 +121,9 @@ function StatsPage() {
               )}
             </TabsContent>
             <TabsContent value="year">
-              {stats.heatmap.error ? <LoadError message="热力图未能同步" onRetry={() => void stats.heatmap.refetch()} />
-                : stats.heatmap.isLoading ? <LoadingRows count={2} /> : (
-                  <Suspense fallback={<LoadingRows count={2} />}>
-                    <HabitHeatmap data={stats.heatmapData} from={`${year}-01-01`} to={`${year}-12-31`} />
-                  </Suspense>
-                )}
+              <Suspense fallback={<LoadingRows count={2} />}>
+                <HabitHeatmap data={stats.heatmapData} from={`${year}-01-01`} to={`${year}-12-31`} onSelect={openDay} />
+              </Suspense>
             </TabsContent>
             {tab !== 'day' && (date ? (
               <div className="chart-actions">
@@ -149,7 +147,9 @@ function StatsPage() {
                   <Link key={habit.id} to="/stats/$habitId" params={{ habitId: habit.id }} search={historical ? { year } : {}} className="report-link">
                     <HabitMark habit={habit} />
                     <div><h3>{habit.name}{habit.archived && <small>已归档</small>}</h3>
-                      <p>{historical ? `打卡 ${new Set(dates).size} 天` : `连续 ${computeStreak(dates)} 天`}</p>
+                      <p>{historical || !stats.streaks
+                        ? `打卡 ${new Set(dates).size} 天`
+                        : `连续 ${stats.streaks.streakByHabit.get(habit.id) ?? 0} 天`}</p>
                     </div>
                     <span className="share-track"><i style={{ width: `${100 * dates.length / (stats.yearRecords.length || 1)}%`, background: habit.color }} /></span>
                     <strong>{dates.length} 次</strong><ChevronRight size={17} />

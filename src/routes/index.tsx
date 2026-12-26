@@ -18,7 +18,8 @@ import { SearchField } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { EmptyState, LoadError, LoadingRows } from '@/components/ui/Feedback'
 import { BackdateSheet } from '@/components/habits/BackdateSheet'
-import { cn, formatDate, getLast7Days, computeStreak } from '@/lib/utils'
+import { cn, formatDate, getLast7Days } from '@/lib/utils'
+import { summarizeStreaks } from '@/lib/stats'
 import type { CheckIn, Habit } from '@/types'
 
 export const Route = createFileRoute('/')({
@@ -67,10 +68,9 @@ function DailySummary({ total, done, loading, error }: {
 
 function Dashboard() {
   const day = useLocalDay()
-  const last7 = getLast7Days()
+  const last7 = getLast7Days(day)
   const all = useHabits(true)
   const habits = (all.data ?? []).filter(habit => !habit.archived)
-  const today = useCheckIns({ startDate: day, endDate: day })
   const recent = useCheckIns({ startDate: last7[0], endDate: day })
   const streaks = useStreakCheckIns()
   const [compact, setCompact] = useState(() => localStorage.getItem('dashboard-compact') === 'true')
@@ -82,22 +82,20 @@ function Dashboard() {
   const [onlyPending, setOnlyPending] = useState(false)
   const lastAction = useRef<{ id: string; count: number } | null>(null)
   const searchToggle = useRef<HTMLButtonElement>(null)
-  const loading = all.isLoading || today.isLoading
-  const unavailable = !!(all.error || today.error)
-  const counts = new Map<string, number>()
-  const latest = new Map<string, CheckIn>()
-  for (const item of today.data ?? []) {
-    counts.set(item.habit_id, (counts.get(item.habit_id) ?? 0) + 1)
-    if (!latest.has(item.habit_id)) latest.set(item.habit_id, item)
-  }
-  const streakByHabit = useMemo(() => {
-    const dates = new Map<string, string[]>()
-    for (const row of streaks.data ?? []) {
-      if (!dates.has(row.habit_id)) dates.set(row.habit_id, [])
-      dates.get(row.habit_id)?.push(formatDate(row.checked_at))
+  const loading = all.isLoading || recent.isLoading
+  const unavailable = !!(all.error || recent.error)
+  const { counts, latest } = useMemo(() => {
+    const counts = new Map<string, number>()
+    const latest = new Map<string, CheckIn>()
+    for (const item of recent.data ?? []) {
+      if (formatDate(item.checked_at) !== day) continue
+      counts.set(item.habit_id, (counts.get(item.habit_id) ?? 0) + 1)
+      if (!latest.has(item.habit_id)) latest.set(item.habit_id, item)
     }
-    return new Map(Array.from(dates, ([id, values]) => [id, computeStreak(values, day)] as const))
-  }, [streaks.data, day])
+    return { counts, latest }
+  }, [recent.data, day])
+  const streakByHabit = useMemo(() =>
+    summarizeStreaks(streaks.data ?? [], day).streakByHabit, [streaks.data, day])
   const done = habits.filter(habit => counts.has(habit.id)).length
   const term = query.trim().toLowerCase()
   const filtered = habits.filter(habit => habit.name.toLowerCase().includes(term))
@@ -106,10 +104,10 @@ function Dashboard() {
   const showCompleted = !onlyPending && completed.length > 0
   const expanded = !collapsed || !!term
 
-  // In pending-only mode the button disappears after the refetch.
+  // A completed item can leave the visible list when the cache changes.
   useEffect(() => {
     const action = lastAction.current
-    if (!action || !today.data || today.data.filter(row => row.habit_id === action.id).length <= action.count) return
+    if (!action || (counts.get(action.id) ?? 0) <= action.count) return
     lastAction.current = null
     if (!onlyPending && !collapsed) return
     const frame = requestAnimationFrame(() => {
@@ -119,7 +117,7 @@ function Dashboard() {
       target?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
-  }, [today.data, onlyPending, collapsed])
+  }, [counts, onlyPending, collapsed])
 
   function renderHabit(habit: Habit) {
     return (
@@ -166,7 +164,7 @@ function Dashboard() {
 
       <DailySummary total={habits.length} done={done} loading={loading} error={unavailable} />
       {unavailable ? (
-        <LoadError onRetry={() => { void all.refetch(); void today.refetch() }} />
+        <LoadError onRetry={() => { void all.refetch(); void recent.refetch() }} />
       ) : loading ? <div className="panel"><LoadingRows count={4} /></div> : habits.length === 0 ? (
         <section className="panel">
           <EmptyState icon={Sprout} title="还没有进行中的习惯" detail="可以从每天喝水、阅读或散步开始。">
@@ -176,10 +174,10 @@ function Dashboard() {
         </section>
       ) : (
         <div className="dashboard-layout">
-          <section className="panel habit-panel" aria-label="今日清单" aria-busy={today.isFetching || all.isFetching}>
+          <section className="panel habit-panel" aria-label="今日清单" aria-busy={recent.isFetching || all.isFetching}>
             <div className="panel-head">
               <h2>今日清单<span className="count">{habits.length}</span>
-                {(today.isFetching || all.isFetching) && <span role="status" className="sync-dot" aria-label="正在同步清单" />}
+                {(recent.isFetching || all.isFetching) && <span role="status" className="sync-dot" aria-label="正在同步清单" />}
               </h2>
               <div className="toolbar">
                 <button className="icon-btn" ref={searchToggle} aria-expanded={searching} aria-label={searching ? '收起搜索' : '搜索习惯'}
@@ -212,14 +210,8 @@ function Dashboard() {
                 <h2>近 7 天</h2>
                 <Link className="text-btn" to="/stats">查看统计<ArrowUpRight /></Link>
               </div>
-              {recent.isLoading ? <LoadingRows count={2} /> : recent.error ? (
-                <LoadError message="趋势暂时不可用" onRetry={() => void recent.refetch()} />
-              ) : (
-                <>
-                  <p className="week-total"><strong>{recent.data?.length ?? 0}</strong> 次打卡</p>
-                  <WeekBars dates={last7} records={recent.data ?? []} onSelect={setDetailDate} />
-                </>
-              )}
+              <p className="week-total"><strong>{recent.data?.length ?? 0}</strong> 次打卡</p>
+              <WeekBars dates={last7} records={recent.data ?? []} onSelect={setDetailDate} />
             </section>
             <QuickCombos habits={habits} counts={counts} />
           </aside>

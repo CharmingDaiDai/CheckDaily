@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { fetchAllPages } from '@/lib/pagination'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/authStore'
 import { toast } from '@/hooks/useToast'
@@ -9,17 +10,15 @@ export function useHabits(includeArchived = false) {
 
   return useQuery({
     queryKey: ['habits', userId, includeArchived],
-    queryFn: async (): Promise<Habit[]> => {
+    queryFn: async ({ signal }): Promise<Habit[]> => {
       if (!userId) return []
-      let q = supabase
-        .from('habits')
-        .select('id, user_id, name, color, icon, archived, created_at')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: true })
-      if (!includeArchived) q = q.eq('archived', false)
-      const { data, error } = await q
-      if (error) throw error
-      return (data ?? []) as Habit[]
+      return fetchAllPages<Habit>((from, to) => {
+        let q = supabase.from('habits')
+          .select('id, user_id, name, color, icon, archived, created_at', { count: from === 0 ? 'exact' : undefined })
+          .eq('user_id', userId)
+        if (!includeArchived) q = q.eq('archived', false)
+        return q.order('created_at').order('id').range(from, to).abortSignal(signal)
+      })
     },
     enabled: !!userId,
   })
@@ -85,7 +84,6 @@ export function useArchiveHabit() {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['habits'] })
-      void qc.invalidateQueries({ queryKey: ['checkIns'] })
     },
     onError: () => {
       toast.error('归档失败，请稍后重试')

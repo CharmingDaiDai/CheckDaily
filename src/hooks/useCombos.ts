@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { fetchAllPages } from '@/lib/pagination'
 import { supabase } from '@/lib/supabase'
 import type { HabitCombo, HabitComboInsert, HabitComboUpdate } from '@/types'
 import { toast } from '@/hooks/useToast'
@@ -9,15 +10,11 @@ export function useCombos() {
 
   return useQuery({
     queryKey: ['combos', user?.id],
-    queryFn: async (): Promise<HabitCombo[]> => {
+    queryFn: async ({ signal }): Promise<HabitCombo[]> => {
       if (!user) return []
-      const { data, error } = await supabase
-        .from('habit_combos')
-        .select('*')
-        .order('created_at', { ascending: true })
-
-      if (error) throw new Error(error.message)
-      return (data as HabitCombo[]) ?? []
+      return fetchAllPages<HabitCombo>((from, to) => supabase.from('habit_combos')
+        .select('*', { count: from === 0 ? 'exact' : undefined }).eq('user_id', user.id)
+        .order('created_at').order('id').range(from, to).abortSignal(signal))
     },
     enabled: !!user,
   })

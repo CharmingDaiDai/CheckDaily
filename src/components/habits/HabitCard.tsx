@@ -27,6 +27,7 @@ export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess 
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
   const [action, setAction] = useState<'quick' | 'confirm' | 'undo' | null>(null)
+  const [recordedId, setRecordedId] = useState('')
   const inFlight = useRef(false)
   const lastCheckInAt = useRef(-Infinity)
   const focusTarget = useRef<HTMLButtonElement | null>(null)
@@ -60,6 +61,7 @@ export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess 
           habit_id: habit.id, note: kind === 'confirm' ? note.trim() || undefined : undefined,
         })
         lastCheckInAt.current = Date.now()
+        setRecordedId(result.id)
         awaitingCount.current = todayCount
         onCheckInSuccess(habit.id, todayCount)
         toast.success(`${habit.name} · 今日第 ${todayCount + 1} 次打卡`, {
@@ -83,14 +85,19 @@ export function HabitCard({ habit, todayCount, streak, latest, onCheckInSuccess 
       <div className="habit-info">
         <h3 title={habit.name}>{habit.name}</h3>
         <div className="habit-meta">
-          {done && <span className="done-label"><Check size={14} strokeWidth={2.6} />已打卡 {todayCount} 次</span>}
+          {done && (
+            <span key={todayCount} className="done-label" data-fresh={latest?.id === recordedId}
+              title={latest && `最近一次 · ${formatTime(latest.checked_at)}`}>
+              <Check size={14} strokeWidth={2.6} />已打卡 {todayCount} 次
+            </span>
+          )}
           {streak !== undefined && streak >= 2 ? (
             <span><Flame size={14} fill="currentColor" />连续 {streak} 天</span>
           ) : !done ? <span>今日待打卡</span> : null}
         </div>
       </div>
       <button type="button" disabled={busy} className="habit-check-button"
-        aria-label={`${done ? '再次打卡' : '打卡'}：${habit.name}`}
+        aria-label={`${action === 'quick' ? '正在打卡' : done ? '再次打卡' : '打卡'}：${habit.name}`}
         onClick={event => { focusTarget.current = event.currentTarget; void run('quick') }}
         onKeyDown={preventRepeat}>
         {action === 'quick' ? <LoaderCircle size={17} className="animate-spin" />
