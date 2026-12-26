@@ -13,7 +13,7 @@ export function useCombos() {
     queryFn: async ({ signal }): Promise<HabitCombo[]> => {
       if (!user) return []
       return fetchAllPages<HabitCombo>((from, to) => supabase.from('habit_combos')
-        .select('*', { count: from === 0 ? 'exact' : undefined }).eq('user_id', user.id)
+        .select('id, user_id, name, color, icon, habit_ids, created_at', { count: from === 0 ? 'exact' : undefined }).eq('user_id', user.id)
         .order('created_at').order('id').range(from, to).abortSignal(signal))
     },
     enabled: !!user,

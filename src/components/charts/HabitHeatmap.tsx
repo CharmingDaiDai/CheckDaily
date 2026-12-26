@@ -40,7 +40,9 @@ export function HabitHeatmap({ data, from, to, color = '#f97316', onSelect }: Ha
             monthBorderColor="var(--surface, white)"
             dayBorderWidth={2}
             dayBorderColor="var(--surface, white)"
-            onClick={({ day, value }) => { if (value) onSelect(day) }}
+            onClick={datum => {
+              if ('value' in datum && datum.value) onSelect(datum.day)
+            }}
             tooltip={({ day, value }) => (
               <div className="chart-tooltip">
                 {day} · {value ?? 0} 次
